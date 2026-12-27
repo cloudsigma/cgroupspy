@@ -6,27 +6,47 @@ Python library for managing cgroups
 The library provides a pythonic way to manage and represent cgroups. It provides interfaces that convert
 python objects to cgroups compatible strings and vise versa.
 
-Version 0.3.0 adds explicit cgroup v2 access, namespace-aware mount discovery,
-and fixes for the existing v1 API. Existing `Tree`, `GroupedTree`, `VMTree`,
-controller names, byte paths, and default v1 subgroup-creation behavior are
-retained. The runtime contract remains Python 2.7 and Python 3.6 or newer;
-Linux is required for actual cgroup access.
+The 0.3 series adds explicit cgroup v2 access and namespace-aware mount
+discovery while retaining the v1 `Tree`, `GroupedTree` and `VMTree` APIs,
+controller names, byte paths and default subgroup creation behavior. Version
+0.3.1 improves descriptor cleanup. The runtime contract remains Python 2.7
+and Python 3.6 or newer. Linux is required for actual cgroup access.
 
-Use the existing `cgroupspy.trees` APIs for v1 hierarchies and
-`cgroupspy.v2.V2Tree` for a unified v2 hierarchy. Their resource units and
-controller semantics remain distinct.
+Use `cgroupspy.trees` for v1 hierarchies and `cgroupspy.v2.V2Tree` for a
+unified v2 hierarchy. Their resource units and controller semantics differ.
 
-Install the 0.3.0 GitHub release
--------------------------------
+Installation
+------------
+
+Use a fresh virtual environment and choose **one** of the following sources.
+Check that the exact version is listed before installing. A source checkout
+is not evidence that a release has been published.
+
+**PyPI** — when [0.3.1 is listed](https://pypi.org/project/cgroupspy/#history):
 
 ```sh
-python -m pip install "https://github.com/cloudsigma/cgroupspy/releases/download/v0.3.0/cgroupspy-0.3.0-py2.py3-none-any.whl"
+python -m pip install 'cgroupspy==0.3.1'
 ```
 
-The [versioned release](https://github.com/cloudsigma/cgroupspy/releases/tag/v0.3.0)
-also contains the source archive and SHA-256 checksums. GitHub release files are
-available independently of PyPI publication; check the installed package version
-before using the new API.
+**GitHub** — when the wheel is attached to the
+[0.3.1 release](https://github.com/cloudsigma/cgroupspy/releases/tag/v0.3.1):
+
+```sh
+python -m pip install "https://github.com/cloudsigma/cgroupspy/releases/download/v0.3.1/cgroupspy-0.3.1-py2.py3-none-any.whl"
+```
+
+Check the installed version before using the new APIs:
+
+```sh
+python -m pip check
+python -c 'import cgroupspy; print(cgroupspy.__version__)'  # 0.3.1
+```
+
+For a manual installation, compare the downloaded wheel or source archive
+with the release's `SHA256SUMS` before installing it. The earlier
+[0.3.0 GitHub release](https://github.com/cloudsigma/cgroupspy/releases/tag/v0.3.0)
+also supports cgroup v2. PyPI 0.2.3 predates that API. Do not rely on an
+unpinned install to select a specific version.
 
 Read a cgroup v2 subtree
 -----------------------

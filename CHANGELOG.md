@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+* Clarify ownership and cleanup of file descriptors when opening cgroup v2
+  paths, including failure to set close-on-exec. Add regression coverage for
+  cleanup on error and close descriptors held by tests.
+* Make existing `None` returns explicit in v1 lookups and file interfaces.
+* Preserve the Python 2.7 and Python 3.6+ runtime contract. The release workflow
+  now checks the signed source and published files independently of package builds.
+
 ## 0.3.0 - 2026-10-29
 
 ### Added
