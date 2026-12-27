@@ -122,14 +122,6 @@ class PyPITests(unittest.TestCase):
 class StageTests(unittest.TestCase):
     def test_stage_downloads_only_pair_and_refuses_existing_destination(self):
         value = manifest()
-        checksums = "".join(
-            f"{value['assets'][name]['sha256']}  {name}\n" for name in sorted(NAMES) if name != "SHA256SUMS"
-        ).encode("ascii")
-
-        def fake(url, **kwargs):
-            asset_id = int(url.rsplit("/", 1)[1])
-            return checksums if asset_id == 3 else BYTES[NAMES[asset_id - 1]]
-
         with tempfile.TemporaryDirectory() as root:
             destination = Path(root) / "new"
             with patch.object(
