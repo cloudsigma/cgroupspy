@@ -1,0 +1,136 @@
+name: Publish signed cgroupspy distributions
+
+on:
+  push:
+    branches: [master]
+    paths: [releases/pypi/final.json]
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Run the offline release checks only (never uploads)
+        required: true
+        type: boolean
+        default: true
+
+permissions: {}
+concurrency:
+  group: cgroupspy-pypi-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'cloudsigma/cgroupspy' && github.repository_id == '25821038' &&
+      github.repository_owner_id == '2410618' && github.ref == 'refs/heads/master' &&
+      github.ref_protected && github.run_attempt == '1' && github.workflow_sha == github.sha &&
+      github.actor == github.triggering_actor &&
+      ((github.event_name == 'workflow_dispatch' && inputs.verify_only &&
+        github.actor == 'rjcloudsigma' && github.actor_id == '8023624') ||
+       (github.event_name == 'push' && github.actor == 'snowcrash-cs' &&
+        github.actor_id == '258657445' && github.actor == vars.PYPI_PROMOTER_LOGIN &&
+        github.actor_id == vars.PYPI_PROMOTER_ID))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      manifest: ${{ steps.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Exercise release guards without credentials
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(sha256sum ci/verify_pypi.py | cut -d' ' -f1)" = '217636ae22831827283389c1431c60e4180cdfe2e2e9ccdcd40c846125b87581'
+          python3 -ISB ci/test_verify_pypi.py
+      - name: Verify signed source, CI, GitHub artifacts and PyPI vacancy
+        id: release
+        if: github.event_name == 'push'
+        env:
+          PYPI_PROMOTER_LOGIN: ${{ vars.PYPI_PROMOTER_LOGIN }}
+          PYPI_PROMOTER_ID: ${{ vars.PYPI_PROMOTER_ID }}
+        run: |
+          set -euo pipefail
+          file=releases/pypi/final.json
+          python3 -ISB ci/verify_pypi.py verify "$file"
+          echo "digest=$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: verify
+    if: >-
+      github.event_name == 'push' && github.repository == 'cloudsigma/cgroupspy' &&
+      github.repository_id == '25821038' && github.repository_owner_id == '2410618' &&
+      github.ref == 'refs/heads/master' && github.ref_protected && github.run_attempt == '1' &&
+      github.workflow_sha == github.sha && github.actor == github.triggering_actor &&
+      github.actor == 'snowcrash-cs' && github.actor_id == '258657445' &&
+      github.actor == vars.PYPI_PROMOTER_LOGIN && github.actor_id == vars.PYPI_PROMOTER_ID &&
+      needs.verify.outputs.manifest != ''
+    environment: pypi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      id-token: write
+    steps:
+      - name: Repeat verification after approval and stage only the two pinned files
+        env:
+          MANIFEST_DIGEST: ${{ needs.verify.outputs.manifest }}
+          PYPI_PROMOTER_LOGIN: ${{ vars.PYPI_PROMOTER_LOGIN }}
+          PYPI_PROMOTER_ID: ${{ vars.PYPI_PROMOTER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" ]]
+          [[ "$MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          root=$(mktemp -d "$RUNNER_TEMP/cgroupspy.XXXXXXXX")
+          # Only these read-only GETs may be retried. No checkout, build, install or PR code.
+          for path in ci/verify_pypi.py releases/pypi/final.json; do
+            status=$(curl -q --fail --silent --show-error --noproxy '*' --proto '=https' \
+              --max-time 20 --max-filesize 65536 --retry 3 --retry-all-errors --retry-max-time 65 \
+              --write-out '%{http_code}' "https://raw.githubusercontent.com/cloudsigma/cgroupspy/$GITHUB_SHA/$path" \
+              -o "$root/${path##*/}")
+            test "$status" = 200
+          done
+          test "$(sha256sum "$root/verify_pypi.py" | cut -d' ' -f1)" = '217636ae22831827283389c1431c60e4180cdfe2e2e9ccdcd40c846125b87581'
+          test "$(sha256sum "$root/final.json" | cut -d' ' -f1)" = "$MANIFEST_DIGEST"
+          python3 -ISB "$root/verify_pypi.py" stage "$root/final.json" "$GITHUB_WORKSPACE/dist"
+      - name: Publish original wheel and source archive with attestations
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          packages-dir: dist/
+          attestations: true
+          verify-metadata: true
+          verbose: false
+          skip-existing: false
+
+  reconcile:
+    needs: [verify, publish]
+    if: >-
+      always() && github.event_name == 'push' && needs.verify.result == 'success' &&
+      needs.verify.outputs.manifest != ''
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Independently check the public index and downloaded bytes without uploading
+        env:
+          MANIFEST_DIGEST: ${{ needs.verify.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" ]]
+          [[ "$MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          root=$(mktemp -d "$RUNNER_TEMP/cgroupspy-index.XXXXXXXX")
+          for path in ci/verify_pypi.py releases/pypi/final.json; do
+            status=$(curl -q --fail --silent --show-error --noproxy '*' --proto '=https' \
+              --max-time 20 --max-filesize 65536 --retry 3 --retry-all-errors --retry-max-time 65 \
+              --write-out '%{http_code}' "https://raw.githubusercontent.com/cloudsigma/cgroupspy/$GITHUB_SHA/$path" \
+              -o "$root/${path##*/}")
+            test "$status" = 200
+          done
+          test "$(sha256sum "$root/verify_pypi.py" | cut -d' ' -f1)" = '217636ae22831827283389c1431c60e4180cdfe2e2e9ccdcd40c846125b87581'
+          test "$(sha256sum "$root/final.json" | cut -d' ' -f1)" = "$MANIFEST_DIGEST"
+          python3 -ISB "$root/verify_pypi.py" complete "$root/final.json"
