@@ -79,12 +79,14 @@ def _connection(enabled):
         try:
             import libvirt
         except ImportError:
-            pass
+            # Inventory remains usable without the optional binding.
+            conn = None
         else:
             try:
                 conn = libvirt.openReadOnly('qemu:///system')
             except libvirt.libvirtError:
-                pass
+                # Leave UUIDs unknown rather than guessing or retrying with write access.
+                conn = None
     try:
         yield conn
     finally:

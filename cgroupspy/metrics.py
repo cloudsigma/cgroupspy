@@ -28,8 +28,9 @@ def _clock():
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.clock_gettime(1, ctypes.byref(ts)) == 0:
             return float(ts.tv_sec) + float(ts.tv_nsec) / 1000000000.0
-    except Exception:
-        pass
+    except (AttributeError, OSError, ctypes.ArgumentError):
+        # Legacy libc may not export clock_gettime; reject nonpositive deltas below.
+        return time.time()
     return time.time()
 
 

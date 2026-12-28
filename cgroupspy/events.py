@@ -192,6 +192,7 @@ class Watcher(object):
                     try:
                         os.close(fd)
                     except OSError:
+                        # Preserve the original registration failure; never retry close.
                         pass
                     raise
 
@@ -253,7 +254,8 @@ class Watcher(object):
             for fd in broken:
                 try:
                     self._poller.unregister(fd)
-                except (IOError, OSError, ValueError):
+                except (IOError, OSError, ValueError, KeyError):
+                    # An invalidated descriptor may already be absent from the poll set.
                     pass
                 self._psi_by_fd.pop(fd, None)
                 for key, value in list(self._fds.items()):
@@ -262,6 +264,7 @@ class Watcher(object):
                 try:
                     os.close(fd)
                 except OSError:
+                    # The kernel has already reported this trigger descriptor as broken.
                     pass
         current = self._read_state()
         changes = {}
@@ -296,15 +299,22 @@ class Watcher(object):
         if self._closed:
             return
         self._closed = True
-        for fd in list(self._fds.values()):
+        owned = list(self._fds.values())
+        self._fds.clear()
+        self._psi_by_fd.clear()
+        if self._dirfd is not None:
+            owned.append(self._dirfd)
+            self._dirfd = None
+        failure = None
+        for fd in owned:
             try:
                 os.close(fd)
-            except OSError:
-                pass
-        self._fds.clear()
-        if self._dirfd is not None:
-            os.close(self._dirfd)
-            self._dirfd = None
+            except OSError as exc:
+                # Release every remaining handle before reporting the first failure.
+                if exc.errno != errno.EBADF and failure is None:
+                    failure = exc
+        if failure is not None:
+            raise failure
 
     def __enter__(self):
         return self

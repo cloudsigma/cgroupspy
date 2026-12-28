@@ -216,10 +216,8 @@ def main(argv=None, stdout=None, stderr=None):
         return 0
     except (IOError, OSError, RuntimeError, ValueError) as exc:
         message = str(exc).replace('\n', ' ')
-        try:
-            message = message.decode('utf-8')
-        except (AttributeError, UnicodeDecodeError):
-            pass
+        if isinstance(message, bytes):
+            message = message.decode('utf-8', 'replace')
         err.write(u'cgroupspy: {}\n'.format(message))
         return 2
 

@@ -142,7 +142,7 @@ class Topology(object):
                 value = getattr(obj, name)
                 return value() if callable(value) else value
             except (AttributeError, IOError, OSError, KeyError):
-                pass
+                continue
         return None
 
     @classmethod
@@ -162,7 +162,8 @@ class Topology(object):
                     except (AttributeError, IOError, OSError):
                         continue
         except (AttributeError, IOError, OSError):
-            pass
+            # No cpuset controller is exposed by this hierarchy.
+            return {}
         return result
 
     def _vm_masks(self, vm):
