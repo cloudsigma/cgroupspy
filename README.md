@@ -18,35 +18,33 @@ unified v2 hierarchy. Their resource units and controller semantics differ.
 Installation
 ------------
 
-Use a fresh virtual environment and choose **one** of the following sources.
-Check that the exact version is listed before installing. A source checkout
-is not evidence that a release has been published.
+Use a fresh virtual environment and choose **one** of these methods. Both
+install cgroupspy 0.3.1.
 
-**PyPI** — when [0.3.1 is listed](https://pypi.org/project/cgroupspy/#history):
+**[PyPI](https://pypi.org/project/cgroupspy/0.3.1/)** (recommended):
 
 ```sh
 python -m pip install 'cgroupspy==0.3.1'
 ```
 
-**GitHub** — when the wheel is attached to the
-[0.3.1 release](https://github.com/cloudsigma/cgroupspy/releases/tag/v0.3.1):
+**[GitHub release](https://github.com/cloudsigma/cgroupspy/releases/tag/v0.3.1)**
+(direct wheel download with SHA-256 verification):
 
 ```sh
-python -m pip install "https://github.com/cloudsigma/cgroupspy/releases/download/v0.3.1/cgroupspy-0.3.1-py2.py3-none-any.whl"
+python -m pip install 'https://github.com/cloudsigma/cgroupspy/releases/download/v0.3.1/cgroupspy-0.3.1-py2.py3-none-any.whl#sha256=644ba8f888dfe41076a2d5d61477dae794af37812661a088d48d36b50a13aadf'
 ```
 
-Check the installed version before using the new APIs:
+Verify the installation:
 
 ```sh
 python -m pip check
 python -c 'import cgroupspy; print(cgroupspy.__version__)'  # 0.3.1
 ```
 
-For a manual installation, compare the downloaded wheel or source archive
-with the release's `SHA256SUMS` before installing it. The earlier
-[0.3.0 GitHub release](https://github.com/cloudsigma/cgroupspy/releases/tag/v0.3.0)
-also supports cgroup v2. PyPI 0.2.3 predates that API. Do not rely on an
-unpinned install to select a specific version.
+For a manual install, download the wheel or source archive from the GitHub
+release and compare its SHA-256 with the matching entry in `SHA256SUMS`.
+To build from the downloaded source archive, run
+`python -m pip install ./cgroupspy-0.3.1.tar.gz`.
 
 Read a cgroup v2 subtree
 -----------------------
