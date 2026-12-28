@@ -56,7 +56,10 @@ class BatchWriteError(IOError):
     def __init__(self, filename, failed_record, completed_records, original_error):
         self.failed_record = failed_record
         self.completed_records = tuple(completed_records)
-        self.record_index = len(self.completed_records)
+        # Compatibility aliases shared with the native v2 batch exception.
+        self.failed_record_index = len(self.completed_records)
+        self.completed = self.completed_records
+        self.record_index = self.failed_record_index
         self.original_error = original_error
         message = "Record {!r} failed after {} completed records: {}".format(
             failed_record, self.record_index, original_error)

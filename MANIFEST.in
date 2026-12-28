@@ -1,5 +1,9 @@
-include README.md CHANGELOG.md LICENSE tox.ini pyproject.toml setup.cfg
+include README.md CHANGELOG.md LICENSE tox.ini pyproject.toml setup.cfg setup.py
 recursive-include cgroupspy/test *.py
+recursive-include cgroupspy *.pyi py.typed
 recursive-include docs *.md
 recursive-include requirements *.txt
 recursive-include tests *.py
+recursive-include benchmarks *.py
+recursive-include dashboards *.json
+include mkdocs.yml

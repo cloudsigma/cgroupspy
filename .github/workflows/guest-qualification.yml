@@ -1,0 +1,51 @@
+name: Disposable libvirt guest qualification
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  guest:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install runner-packaged QEMU and libvirt bindings
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 libvirt-daemon-system libvirt-daemon-driver-qemu libvirt-clients python3-libvirt
+      - name: Allow runner account to use system libvirt
+        run: |
+          sudo usermod -aG libvirt "$USER"
+          echo "LIBVIRT_DEFAULT_URI=qemu:///system" >> "$GITHUB_ENV"
+      - name: Verify software emulation support and start libvirt
+        run: |
+          test -x /usr/bin/qemu-system-x86_64
+          /usr/bin/qemu-system-x86_64 -accel help | grep -Fx tcg
+          sudo systemctl start libvirtd || sudo systemctl start virtqemud
+          for i in $(seq 1 20); do
+            if sg libvirt -c 'virsh -c qemu:///system list --all' >/dev/null 2>&1; then
+              echo 'Local libvirt system connection ready'
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'Local libvirt system connection was not ready within 20 attempts' >&2
+          exit 1
+      - name: Exercise real transient guest and cgroup inventory
+        env:
+          CGROUPSPY_RUN_GUEST_QUALIFICATION: '1'
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: sg libvirt -c '/usr/bin/python3 tests/integration_guest.py'

@@ -103,4 +103,6 @@ encode a recoverable guest UUID.
 
 `NodeVM.emulator` and `.vcpus` preserve direct-child lookup and fall back to an
 optional `libvirt` child for modern layouts. The VM node remains the aggregate
-scope. No libvirt API, systemd adapter or guest-UUID resolver is added.
+scope. A read-only, explicitly opted-in libvirt UUID resolver is available in
+the additive VM inventory module; it is not part of this legacy v1 tree API.
+No systemd adapter is provided.

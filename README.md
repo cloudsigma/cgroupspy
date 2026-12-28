@@ -67,10 +67,23 @@ subtree and both `writable=True` and `delegated=True`. The delegation flag is a
 caller assertion, not proof of ownership or a privilege grant. Construction
 does not create groups, enable controllers, or move processes.
 
+The pinned 0.3.1 install above describes the published artifact only. This
+source tree also contains additive, unreleased VM inventory, metrics,
+diagnostics, event, topology, units, exporter, and policy APIs; do not assume
+they are included in the 0.3.1 wheel. See the [documentation home](docs/index.md)
+and [migration notes](docs/migration.md). No release or publication is claimed.
+
 Documentation:
 
+* [Searchable documentation home](docs/index.md)
+* [Operator and public API reference](docs/reference.md)
+* [Recipes](docs/recipes.md)
+* [Migration](docs/migration.md)
+* [Troubleshooting](docs/troubleshooting.md)
 * [Native cgroup v2 API and units](docs/cgroup-v2.md)
 * [Mount discovery and the v1 tree API](docs/discovery-and-v1.md)
+* [VM inventory](docs/vm-inventory.md), [metrics](docs/metrics.md), and [diagnostics/CLI](docs/diagnostics.md)
+* [Events](docs/events.md), [topology](docs/topology.md), [exporters](docs/exporters.md), and [policies](docs/policies.md)
 * [Compatibility and intentional input hardening](docs/compatibility.md)
 * [Tests, distribution checks, and Linux integration](docs/testing.md)
 * [Changelog](CHANGELOG.md)
@@ -143,7 +156,7 @@ Another example with the VMTree - for managing libvirt guests
 
 ```python
 >>> from cgroupspy.trees import VMTree
->>> vmt = VMTree()
+>>> vmt = VMTree(read_only=True)
 >>> print(vmt.vms)
 {u'1ce10f47-fb4e-4b6a-8ee6-ba34940cdda7.libvirt-qemu': <NodeVM 1ce10f47-fb4e-4b6a-8ee6-ba34940cdda7.libvirt-qemu>,
  u'3d5013b9-93ed-4ef1-b518-a2cea43f69ad.libvirt-qemu': <NodeVM 3d5013b9-93ed-4ef1-b518-a2cea43f69ad.libvirt-qemu>,
@@ -162,15 +175,35 @@ Another example with the VMTree - for managing libvirt guests
  <NodeControlGroup emulator>]
 >>> print(vm.path)
 /machine/grey/1ce10f47-fb4e-4b6a-8ee6-ba34940cdda7.libvirt-qemu
->>> vcpu1 = vm.children[0]
+>>> # Pinning is optional and should target an exact, unique vcpu1 child.
+>>> vcpu1_matches = [child for child in vm.children if child.name == 'vcpu1']
+>>> if len(vcpu1_matches) != 1:
+...     raise ValueError('expected exactly one vcpu1 child')
+>>> vcpu1 = vcpu1_matches[0]
 >>> print(vcpu1.cpuset.cpus)
 {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
 
->>> vcpu1.cpuset.cpus = {1,2,3}
-
->>> print(vcpu1.cpuset.cpus)
-{1, 2, 3}
+# Example above only reads. Any source-only policy API does not manage this
+# legacy VMTree node; coordinate VM changes with libvirt/systemd.
 ```
+
+`NodeVM.children` is not ordered by role and can include the emulator thread;
+do not select a vCPU with `children[0]`. The legacy v1 tree keeps its
+dictionary-shaped `vms` property and historical `get_vm_node()` key selection.
+Use `get_vm_nodes(name)` to inspect collisions, or
+`get_vm_node(name, strict=True)` to reject ambiguity. Exact `raw_path` values
+retain nested scope/slice and partition components. For new read-only inventory
+code, `cgroupspy.vm.VMTree.discover()` returns records with
+`vcpus_by_id`, `iothreads_by_id`, `emulator`, and the native node in `.node`.
+Names are not UUIDs; a UUID is populated only by an explicitly supplied
+resolver.
+
+Use `vm.vcpus_by_id[1]` (or the desired numeric ID) rather than relying on
+the position of a vCPU in `vm.vcpus` or `vm.children`; child order is not an
+identity. For process membership, `.procs` exposes the PIDs read from a cgroup.
+Appending a PID to that returned collection only changes the local snapshot;
+it does not attach the process. On a writable, caller-owned hierarchy use `attach_process(pid)` for a process
+or `attach_thread(tid)` for a thread. Do not move guests managed by libvirt.
 
 License
 -------
