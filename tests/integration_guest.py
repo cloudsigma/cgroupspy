@@ -95,7 +95,6 @@ def run():
             try:
                 if created:
                     _cleanup(writer, libvirt, ident, name)
-                    created = False
             finally:
                 writer.close()
     finally:

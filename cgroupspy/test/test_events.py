@@ -83,6 +83,18 @@ class EventsTest(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(opened[0])
 
+    def test_registration_exception_releases_all_opened_handles(self):
+        import mock
+        poller = mock.Mock()
+        poller.register.side_effect = [None, RuntimeError('registration failed')]
+        before = len(os.listdir('/proc/self/fd'))
+        with mock.patch('cgroupspy.events.select.poll', return_value=poller):
+            with self.assertRaises(RuntimeError):
+                events.watch(self.tree.root)
+        self.assertEqual(poller.register.call_count, 2)
+        self.assertEqual(len(os.listdir('/proc/self/fd')), before)
+        self.assertIn('cpu', self.tree.root.available_controllers)
+
     def test_replacement_detected(self):
         child = os.path.join(self.root, 'guest')
         os.mkdir(child)

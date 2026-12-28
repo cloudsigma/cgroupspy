@@ -646,7 +646,7 @@ class V2CpuController(_V2Controller):
     weight = _property('cpu.weight', int, lambda value: _number(value, 1, 10000))
     stat = _property('cpu.stat', _flat)
     pressure = _property('cpu.pressure', _pressure)
-    max_burst = _property('cpu.max.burst', int, lambda value: _number(value))
+    max_burst = _property('cpu.max.burst', int, _number)
 
     def set_quota(self, quota_us):
         """Issue a quota-only cpu.max command, preserving the existing period."""

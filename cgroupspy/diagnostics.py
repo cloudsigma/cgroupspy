@@ -1,5 +1,6 @@
 """Conservative, read-only VM resource diagnostics."""
 from __future__ import absolute_import
+import math
 import time
 
 from .metrics import snapshot
@@ -15,7 +16,7 @@ def _interval(value):
         value = float(value)
     except (TypeError, ValueError, OverflowError):
         raise ValueError('interval must be a finite positive number')
-    if value <= 0 or value != value or value == float('inf') or value == float('-inf') or value > 60:
+    if math.isnan(value) or math.isinf(value) or not 0 < value <= 60:
         raise ValueError('interval must be greater than zero and at most 60 seconds')
     return value
 

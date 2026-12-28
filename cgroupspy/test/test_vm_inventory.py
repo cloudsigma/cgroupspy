@@ -36,7 +36,8 @@ class VMInventoryTest(unittest.TestCase):
 
     def test_duplicate_strict_plural_and_stale_replacement(self):
         root = self.mkdir('cpu')
-        paths = [self.mkdir('cpu', str(i), 'same.libvirt-qemu') for i in (1, 2)]
+        for i in (1, 2):
+            self.mkdir('cpu', str(i), 'same.libvirt-qemu')
         with VMTree.discover(root, version=1) as inventory:
             self.assertEqual(len(inventory.get_vm_nodes('same')), 2)
             with self.assertRaises(ValueError):
@@ -51,7 +52,8 @@ class VMInventoryTest(unittest.TestCase):
 
     def test_v2_identity_and_indexed_access(self):
         root = self.mkdir('unified')
-        open(os.path.join(root, 'cgroup.controllers'), 'w').write('cpu memory\n')
+        with open(os.path.join(root, 'cgroup.controllers'), 'w') as stream:
+            stream.write('cpu memory\n')
         guest = self.mkdir('unified', 'domain-abc.scope')
         for name in ('vcpu2', 'iothread0', 'emulator'):
             os.mkdir(os.path.join(guest, name))

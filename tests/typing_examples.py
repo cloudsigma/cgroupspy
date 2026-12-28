@@ -5,11 +5,11 @@ from cgroupspy.diagnostics import DiagnosticReport
 from cgroupspy.discovery import Hierarchy, discover
 from cgroupspy.events import Event, Watcher
 from cgroupspy.metrics import Snapshot
-from cgroupspy.nodes import Node, NodeControlGroup, NodeVM
+from cgroupspy.nodes import NodeVM
 from cgroupspy.topology import Topology
 from cgroupspy.units import format_bytes, parse_bytes, parse_cpu, parse_rate
 from cgroupspy.v2 import V2Node
-from cgroupspy.vm import VM, VMTree
+from cgroupspy.vm import VM
 from cgroupspy.trees import VMTree as LegacyVMTree
 
 

@@ -73,7 +73,7 @@ class Watcher(object):
             self._last = self._read_state()
             if psi:
                 self._register_psi(psi)
-        except Exception:
+        except BaseException:
             self.close()
             raise
 
@@ -89,20 +89,33 @@ class Watcher(object):
             raise
 
     def _open_monitors(self):
-        names = ('cgroup.events', 'memory.events', 'memory.events.local')
-        for name in names:
-            try:
-                fd = self._open_file(name)
-            except (IOError, OSError) as exc:
-                if exc.errno in (errno.ENOENT, errno.EOPNOTSUPP, errno.ENODEV):
-                    continue
-                raise
-            self._fds[name] = fd
-            if self._poller is not None:
+        # Stage handles until the complete set is ready. The watcher owns
+        # them only on a successful handoff; partial setup stays local.
+        opened = {}
+        try:
+            for name in ('cgroup.events', 'memory.events', 'memory.events.local'):
                 try:
-                    self._poller.register(fd, select.POLLPRI | select.POLLERR)
-                except (IOError, OSError, ValueError):
-                    pass
+                    fd = self._open_file(name)
+                except (IOError, OSError) as exc:
+                    if exc.errno in (errno.ENOENT, errno.EOPNOTSUPP, errno.ENODEV):
+                        continue
+                    raise
+                try:
+                    if self._poller is not None:
+                        try:
+                            self._poller.register(fd, select.POLLPRI | select.POLLERR)
+                        except (IOError, OSError, ValueError):
+                            # Bounded state sampling still works without notifications.
+                            pass
+                    opened[name] = fd
+                except BaseException:
+                    os.close(fd)
+                    raise
+        except BaseException:
+            for handle in opened.values():
+                os.close(handle)
+            raise
+        self._fds = opened
 
     def _read_fd(self, fd):
         os.lseek(fd, 0, os.SEEK_SET)
