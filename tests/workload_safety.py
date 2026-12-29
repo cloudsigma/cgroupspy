@@ -57,7 +57,7 @@ class WorkloadSafetyTests(unittest.TestCase):
                  'qmp': '/private/qmp', 'pid': mock.Mock()}
         guest['pid'].read_text.return_value = '456\n'
         stop = mock.Mock()
-        with mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: True,
+        with mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: (g.update(owned_pid=456) or True),
                                       'qmp': mock.Mock(),
                                       'wait_for': mock.Mock(side_effect=[
                                           _MODULE['QualificationError']('still alive'), None]),
@@ -88,10 +88,9 @@ class WorkloadSafetyTests(unittest.TestCase):
 
     def test_cleanup_accepts_reaped_scope_after_exact_pid_exit(self):
         guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
-                 'qmp': '/private/qmp', 'pid': mock.Mock()}
-        guest['pid'].read_text.return_value = '456\\n'
+                 'qmp': '/private/qmp', 'pid': mock.Mock(), 'owned_pid': 456}
         stop = mock.Mock(side_effect=__import__('subprocess').CalledProcessError(5, ['systemctl', 'stop']))
-        patch_state = mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: True,
+        patch_state = mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: (g.update(owned_pid=456) or True),
                                                    'qmp': mock.Mock(),
                                                    'wait_for': mock.Mock(side_effect=[
                                                        _MODULE['QualificationError']('still alive')]),
@@ -104,10 +103,9 @@ class WorkloadSafetyTests(unittest.TestCase):
 
     def test_cleanup_propagates_fallback_error_after_attempt(self):
         guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
-                 'qmp': '/private/qmp', 'pid': mock.Mock()}
-        guest['pid'].read_text.return_value = '456\n'
+                 'qmp': '/private/qmp', 'pid': mock.Mock(), 'owned_pid': 456}
         stop_error = RuntimeError('systemctl stop failed')
-        with mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: True,
+        with mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: (g.update(owned_pid=456) or True),
                                       'qmp': mock.Mock(),
                                       'wait_for': mock.Mock(side_effect=[
                                           _MODULE['QualificationError']('still alive')]),

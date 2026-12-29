@@ -108,14 +108,18 @@ def verified_owner(guest, pid):
         return False
     group = scope_state(unit)
     expected = '/machine.slice/' + unit
-    if group != expected:
-        return False
-    if not guest['pid'].is_file():
+    if group != expected or not guest['pid'].is_file():
         return False
     try:
         qpid = int(guest['pid'].read_text().strip())
         cgroup = pathlib.Path('/proc/{0}/cgroup'.format(qpid)).read_text()
-        return expected in cgroup and qmp(guest['qmp'], 'query-name').get('name') == guest['name']
+        owned = (expected in cgroup and
+                 qmp(guest['qmp'], 'query-name').get('name') == guest['name'])
+        if owned:
+            # Keep the identity proven before QEMU can remove its pidfile.
+            guest['owned_pid'] = qpid
+            guest['ownership_proven'] = True
+        return owned
     except (OSError, ValueError, QualificationError, json.JSONDecodeError):
         return False
 
@@ -128,13 +132,21 @@ def cleanup_guest(guest, pid, systemctl):
         return
     if not verified_owner(guest, pid):
         raise QualificationError('refusing cleanup without live PID, cgroup and QMP identity proof: ' + guest['name'])
+    if not isinstance(guest.get('owned_pid'), int):
+        try:
+            guest['owned_pid'] = int(guest['pid'].read_text().strip())
+        except (OSError, ValueError, AttributeError):
+            raise QualificationError('verified guest has no readable PID: ' + guest['name'])
     try:
         qmp(guest['qmp'], 'quit')
     except (OSError, QualificationError):
         # The guest may have exited after QMP quit; ownership was proven immediately above.
         pass
+    owned_pid = guest.get('owned_pid')
+    if not isinstance(owned_pid, int) or owned_pid <= 0:
+        raise QualificationError('verified guest has no retained PID: ' + guest['name'])
     try:
-        wait_for(lambda: not pathlib.Path('/proc/' + guest['pid'].read_text().strip()).exists(),
+        wait_for(lambda: not pathlib.Path('/proc/{0}'.format(owned_pid)).exists(),
                  'owned QEMU PID disappearance', 5)
     except (OSError, QualificationError):
         # Only the exact scope proven above may be stopped; never kill sudo/launcher processes.
@@ -144,10 +156,10 @@ def cleanup_guest(guest, pid, systemctl):
             # systemd may reap an already-exited transient scope between the
             # ownership proof and this fallback. Treat that race as complete
             # only after the exact recorded QEMU PID is absent.
-            if exc.returncode != 5 or pathlib.Path('/proc/' + guest['pid'].read_text().strip()).exists():
+            if exc.returncode != 5 or pathlib.Path('/proc/{0}'.format(owned_pid)).exists():
                 raise
             return
-        wait_for(lambda: not pathlib.Path('/proc/' + guest['pid'].read_text().strip()).exists(),
+        wait_for(lambda: not pathlib.Path('/proc/{0}'.format(owned_pid)).exists(),
                  'owned QEMU PID disappearance after scope stop', 5)
 
 
