@@ -59,3 +59,28 @@ placement. Ubuntu packaging, daemon socket activation, cgroup naming, CPU contro
 placement, and runner policy can differ. Any mismatch should fail and be investigated;
 there is no mock-based substitute for this acceptance gate. No real guest evidence exists
 until this dedicated workflow has passed on both images.
+
+## Active workload and migration gate
+
+The separate `workload-qualification.yml` job adds an Ubuntu 24.04 GitHub-hosted
+Linux check for CPU-active QEMU guests and a private-UNIX-socket same-host live
+migration. It does not qualify cross-host migration, production hosts, or customer
+workloads. It is restricted to non-draft same-repository PRs, read-only repository
+permissions, credentialless checkout and a 12-minute timeout. The runner has a
+second exact-context and explicit opt-in guard.
+
+`tests/workload_qemu.py` launches two unprivileged TCG guests in uniquely named
+transient systemd scopes. It creates all scratch content under `RUNNER_TEMP` and
+boots a tiny BIOS sector containing an intentional CPU spin loop. It requires
+positive repeated CPU deltas, calls `VMTree` and `analyse_contention` for the
+simultaneously active guests, then performs QMP state transfer over a private
+UNIX socket. Acceptance requires QMP migration completion, a source in
+`postmigrate` with no continued CPU delta, and a visible destination with positive
+CPU delta. It does not establish application-level guest correctness, contention
+causation, cross-host transfer, or production safety.
+
+Cleanup is restricted to PID-bound scope names created by this process and
+rechecks their `machine.slice` cgroup placement before stopping. Ambiguous
+ownership is a hard failure and the uniquely named scratch directory is retained;
+cleanup never broadens to unrelated scopes. Never run this test on a developer or
+self-hosted host. Failures must be investigated, not skipped or converted to pass.

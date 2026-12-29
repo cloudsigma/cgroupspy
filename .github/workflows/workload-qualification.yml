@@ -1,0 +1,36 @@
+name: Disposable active workload and migration qualification
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  workload:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install runner-packaged QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y qemu-system-x86
+      - name: Check disposable runner prerequisites
+        run: |
+          test -x /usr/bin/qemu-system-x86_64
+          /usr/bin/qemu-system-x86_64 -accel help | grep -Fx tcg
+          systemctl is-system-running --wait || test "$(systemctl is-system-running)" = degraded
+      - name: Run modern workload safety checks
+        run: python3 -B -m unittest tests.workload_safety -v
+      - name: Qualify active guests and same-host migration
+        env:
+          CGROUPSPY_RUN_WORKLOAD_QUALIFICATION: '1'
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: python3 tests/workload_qemu.py
