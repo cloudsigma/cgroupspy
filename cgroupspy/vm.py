@@ -32,6 +32,13 @@ def _name(node):
     return raw, None
 
 
+def _raw_path_selected(raw_path, subtree):
+    """Return whether a raw v1 path is the selector or below it by component."""
+    path = to_bytes(raw_path).strip(b'/')
+    selector = to_bytes(subtree).strip(b'/')
+    return path == selector or path.startswith(selector + b'/')
+
+
 def _identity(node):
     if isinstance(node, NodeVM):
         entries = []
@@ -256,6 +263,9 @@ class VMTree(object):
         try:
             with _connection(self.libvirt_lookup) as connection:
                 for node, children in _guests(tree, version):
+                    if (version == 1 and self.v1_subtree is not None and
+                            not _raw_path_selected(node.raw_path, self.v1_subtree)):
+                        continue
                     try:
                         name, ident = _name(node)
                         vm = VM(node, version, name=name, children=children)

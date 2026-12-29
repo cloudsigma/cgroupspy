@@ -64,6 +64,7 @@ class BaseTree(object):
             if components and sub_group not in self._sub_groups:
                 self._sub_groups.append(sub_group)
         self.read_only = bool(read_only)
+        self._strict_walk = bool(self.read_only and self._sub_groups)
         self.create_missing = bool(create_missing) and not self.read_only
         self.controller_map = dict((to_bytes(key), tuple(to_bytes(value) for value in values))
                                    for key, values in (controller_map or {}).items())
@@ -163,7 +164,11 @@ class BaseTree(object):
                 child = Node(name=dir_name, parent=parent)
                 parent.children.append(child)
             self._init_children(child)
-            if not os.path.isdir(child.full_path) or os.path.islink(child.full_path):
+            if self._strict_walk:
+                mode = self._lstat_mode(child.full_path)
+                if mode is None or not stat.S_ISDIR(mode):
+                    parent.children.remove(child)
+            elif not os.path.isdir(child.full_path) or os.path.islink(child.full_path):
                 parent.children.remove(child)
 
     def get_children_paths(self, parent_full_path):
@@ -178,11 +183,29 @@ class BaseTree(object):
             raise
         for dir_name in names:
             fp = os.path.join(parent_full_path, dir_name)
-            if os.path.islink(fp):
+            if self._strict_walk:
+                mode = self._lstat_mode(fp)
+                if mode is None:
+                    continue
+                if stat.S_ISLNK(mode):
+                    if parent_full_path == self.root_path and self._is_controller_alias(fp):
+                        yield dir_name
+                elif stat.S_ISDIR(mode):
+                    yield dir_name
+            elif os.path.islink(fp):
                 if parent_full_path == self.root_path and self._is_controller_alias(fp):
                     yield dir_name
             elif os.path.isdir(fp):
                 yield dir_name
+
+    @staticmethod
+    def _lstat_mode(path):
+        try:
+            return os.lstat(path).st_mode
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ENOTDIR):
+                return None
+            raise
 
     def _is_controller_alias(self, path):
         name = os.path.basename(path)

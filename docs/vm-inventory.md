@@ -32,8 +32,11 @@ with VMTree(version=1, v1_subtree=r'machine.slice/machine-qemu\x2d42\x2dweb.scop
 Use the actual directory spelling, not a decoded VM name. Check the returned
 UUID against the intended live domain. This limits the walk on each v1 mount
 without scanning sibling slices that the caller may not be allowed to list.
-Missing subtrees are not created. Permission errors in the selected walk
-still propagate. Without the option, discovery retains the full walk.
+Missing subtrees are not created. A scoped inventory includes only records
+whose exact raw path equals or descends from the complete selector; missing or
+below-VM selectors never return an ancestor. Permission errors during selected
+walks and descendant checks propagate, and a failed refresh preserves the
+previous inventory. Without the option, discovery retains the full legacy walk.
 Use `root_path` instead for a v2 subtree.
 
 Each record exposes `.version`, `.name`, exact `.raw_path`, `.node` (native
