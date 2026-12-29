@@ -76,6 +76,39 @@ def wait_for(predicate, label, seconds=12):
     raise QualificationError('timeout waiting for ' + label)
 
 
+def validate_shared_windows(windows, names):
+    if len(windows) != 3:
+        raise QualificationError('expected exactly three shared windows')
+    for index, window in enumerate(windows, 1):
+        if len(window) != len(names):
+            raise QualificationError('shared window {0} guest count mismatch'.format(index))
+        for name, delta in zip(names, window):
+            if (delta.get('generation_stable') is not True or
+                    delta.get('interval_seconds') is None or delta['interval_seconds'] <= 0 or
+                    delta.get('cpu_cores') is None or delta['cpu_cores'] <= .01):
+                raise QualificationError('shared window {0} invalid/idle for {1}'.format(index, name))
+
+
+def validate_migration_deltas(src_before, src_after, dst_before, dst_after):
+    src_delta, dst_delta = src_after.delta(src_before), dst_after.delta(dst_before)
+    if src_delta.get('generation_stable') is not True or dst_delta.get('generation_stable') is not True:
+        raise QualificationError('migration CPU snapshots were invalidated')
+    if src_delta.get('cpu_cores') is None or src_delta['cpu_cores'] > .02:
+        raise QualificationError('source continued accruing CPU after migration')
+    if dst_delta.get('cpu_cores') is None or dst_delta['cpu_cores'] <= .02:
+        raise QualificationError('destination did not continue consuming CPU')
+    # A source-to-destination comparison is intentionally not a time delta: the
+    # cgroup generation changed during migration and must not be treated as stable.
+    source_identity, destination_identity = src_before.to_dict(), dst_after.to_dict()
+    if (source_identity.get('generation') == destination_identity.get('generation') and
+            source_identity.get('version') == destination_identity.get('version') and
+            source_identity.get('uuid') == destination_identity.get('uuid')):
+        raise QualificationError('migration did not expose distinct source/destination identity')
+    if dst_after.delta(src_before).get('generation_stable') is not False:
+        raise QualificationError('cross-generation migration delta was not invalidated')
+    return src_delta, dst_delta
+
+
 def launch_guest(qemu, systemd_run, setpriv, taskset, cpu, uid, gid, unit, name,
                  image, scratch, label, incoming=None):
     qmp_path, pid_path, stderr_path = (scratch / (label + suffix) for suffix in
@@ -113,7 +146,7 @@ def verified_owner(guest, pid):
     try:
         qpid = int(guest['pid'].read_text().strip())
         cgroup = pathlib.Path('/proc/{0}/cgroup'.format(qpid)).read_text()
-        owned = (expected in cgroup and
+        owned = (any(line.endswith(':' + expected) for line in cgroup.splitlines()) and
                  qmp(guest['qmp'], 'query-name').get('name') == guest['name'])
         if owned:
             # Keep the identity proven before QEMU can remove its pidfile.
@@ -167,6 +200,7 @@ def main():
     require_gate()
     from cgroupspy.vm import VMTree
     from cgroupspy.diagnostics import analyse_contention
+    from cgroupspy.metrics import capabilities as metric_capabilities
     qemu = shutil.which('qemu-system-x86_64')
     systemd_run, systemctl, taskset, setpriv = (shutil.which(x) for x in
                                                  ('systemd-run', 'systemctl', 'taskset', 'setpriv'))
@@ -199,8 +233,8 @@ def main():
             wait_for(lambda g=guest: g['qmp'].exists() and g['pid'].exists(), 'owned guest startup')
             if not verified_owner(guest, os.getpid()):
                 raise QualificationError('guest startup ownership proof failed: ' + name)
-            guest['ownership_proven'] = True
-            guest['owned_pid'] = int(guest['pid'].read_text().strip())
+            if not isinstance(guest.get('owned_pid'), int):
+                raise QualificationError('ownership proof did not retain the guest PID: ' + name)
             wait_for(lambda g=guest: g['debug'].exists() and b'X' in g['debug'].read_bytes(),
                      'BIOS execution marker for ' + name)
         def samples():
@@ -217,9 +251,8 @@ def main():
             if not before or not after or [x[1] for x in before] != [x[1] for x in after]:
                 raise QualificationError('shared active sample identity changed')
             delta = [b[2].delta(a[2]) for a, b in zip(before, after)]
-            if not all(d.get('cpu_cores') is not None and d['cpu_cores'] > .01 for d in delta):
-                raise QualificationError('repeated shared window lacked positive CPU deltas')
             windows.append(delta)
+        validate_shared_windows(windows, names)
         with VMTree.discover(root_path='/sys/fs/cgroup/machine.slice', version=2) as inv:
             evidence = analyse_contention([inv.get_vm_node(n) for n in names])
         reports = evidence.get('reports', [])
@@ -227,6 +260,19 @@ def main():
         if (len(reports) != 2 or not all(r.get('delta', {}).get('cpu_cores', 0) > 0 for r in reports) or
                 not overlaps or set(overlaps[0].get('guests', [])) != set(names)):
             raise QualificationError('contention evidence missing for concurrent guests')
+            sustained_vms = [inv.get_vm_node(n) for n in names]
+            expected_identity = {vm.raw_path: vm.name for vm in sustained_vms}
+            sustained = analyse_contention(sustained_vms, interval=.2, samples=4)
+            sustained_rows = sustained.get('sustained', [])
+            sustained_by_identity = {row.get('guest'): row for row in sustained_rows}
+            if set(sustained_by_identity) != set(expected_identity):
+                raise QualificationError('shared sustained report missing original guests')
+            for identity, name in expected_identity.items():
+                row = sustained_by_identity[identity]
+                cpu_windows = row.get('cpu_cores', [])
+                if (row.get('requested_windows') != 3 or row.get('valid_windows') != 3 or
+                        len(cpu_windows) != 3 or any(value is None for value in cpu_windows)):
+                    raise QualificationError('shared sustained report lacks three readable valid windows: ' + name)
         source = guests[0]
         migration = scratch / 'migration.sock'
         target_name = source['name'] + 'dst'
@@ -238,8 +284,8 @@ def main():
         wait_for(lambda: target['qmp'].exists() and target['pid'].exists(), 'destination startup')
         if not verified_owner(target, os.getpid()):
             raise QualificationError('destination startup ownership proof failed')
-        target['ownership_proven'] = True
-        target['owned_pid'] = int(target['pid'].read_text().strip())
+        if not isinstance(target.get('owned_pid'), int):
+            raise QualificationError('ownership proof did not retain the destination PID')
         wait_for(lambda: migration.exists(), 'private migration receiver socket')
         qmp(source['qmp'], 'migrate', {'uri': 'unix:' + str(migration)})
         wait_for(lambda: qmp(source['qmp'], 'query-migrate').get('status') in ('completed', 'failed'),
@@ -248,6 +294,8 @@ def main():
             raise QualificationError('QEMU migration did not complete')
         if qmp(source['qmp'], 'query-status').get('status') != 'postmigrate':
             raise QualificationError('source QEMU did not enter postmigrate')
+        if qmp(target['qmp'], 'query-status').get('status') != 'running':
+            raise QualificationError('destination QEMU is not running after migration')
         with VMTree.discover(root_path='/sys/fs/cgroup/machine.slice', version=2) as inv:
             src, dest = inv.get_vm_node(source['name']), inv.get_vm_node(target_name)
             if src is None or dest is None or dest.name != target_name:
@@ -256,15 +304,8 @@ def main():
             time.sleep(.8)
             src_after, dst_after = src.snapshot(), dest.snapshot()
             # delta() returns None on generation/CPU identity invalidation; never treat that as zero.
-            src_delta, dst_delta = src_after.delta(src_before), dst_after.delta(dst_before)
-            if not src_delta.get('generation_stable') or not dst_delta.get('generation_stable'):
-                raise QualificationError('migration CPU snapshots were invalidated')
-            if src_delta.get('cpu_cores') is None or src_delta['cpu_cores'] > .02:
-                raise QualificationError('source continued accruing CPU after migration')
-            if dst_delta.get('cpu_cores') is None or dst_delta['cpu_cores'] <= .02:
-                raise QualificationError('destination did not continue consuming CPU')
-        print('shared_windows=3; contention_guests=2; migration=completed; destination_cpu={0}'.format(
-            dst_delta['cpu_cores']))
+            src_delta, dst_delta = validate_migration_deltas(src_before, src_after, dst_before, dst_after)
+            capabilities = metric_capabilities(dest)
     finally:
         errors = []
         for guest in reversed(guests):
@@ -288,6 +329,10 @@ def main():
             print('cleanup errors during qualification failure: ' + message, file=sys.stderr)
         else:
             shutil.rmtree(str(scratch))
+            print('shared_windows=3 guests={0}; contention=shared_window_cpu_overlap; migration=completed; '
+                  'destination_status=running; cross_generation=invalidated; sustained_windows=3_per_guest; '
+                  'metrics_capabilities={1}; cleanup=verified'.format(
+                      ','.join(names), json.dumps(capabilities, sort_keys=True)))
 
 
 if __name__ == '__main__':

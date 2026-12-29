@@ -74,18 +74,33 @@ transient systemd scopes. Scratch uses a short private path under `/tmp` so QMP 
 migration UNIX socket paths remain below the platform `sockaddr_un` limit. Both
 guests boot the same 1440 KiB floppy image with BIOS floppy boot order; guest code
 writes a marker to port `0xe9` captured by QEMU's debug console before entering
-its CPU spin loop. Repeated shared windows must show positive per-guest CPU deltas
-and `analyse_contention` overlap for both guests. QMP transfers state over a
-private UNIX socket. Acceptance requires migration completion, a source in
-`postmigrate` without continued CPU usage, stable destination snapshots, and
-positive destination CPU usage. It does not establish application-level guest
-correctness, contention causation, cross-host transfer, or production safety.
+its CPU spin loop. Exactly three shared windows must each contain both guests,
+positive intervals, stable generations, and positive CPU deltas; these checks do
+not impose a pressure threshold on nondeterministic CI. `analyse_contention` must
+report a shared-window CPU overlap for both guests. QMP transfers state over a
+private UNIX socket. Acceptance requires migration completion, source
+`postmigrate`, a running destination, no continued source CPU usage, stable
+within-generation source and destination deltas, positive destination CPU usage,
+and an explicitly invalid cross-generation delta. It also requests sustained
+analysis with `samples=4` and requires all three returned windows to be readable
+and generation-valid. This does not require a positive sustained-pressure finding:
+pressure availability and thresholds are nondeterministic. The JSON report includes
+`sustained` rows (`requested_windows`, `valid_windows`, CPU windows, capacity,
+qualified-window count and status) and NUMA rows when available. The gate prints
+capability statuses, shared-window identities, migration and cleanup evidence. It
+does not establish application-level guest correctness, contention causation,
+cross-host transfer, or production safety.
 
 Each exact generated unit is PID-bound and must resolve to exactly
-`/machine.slice/<unit>`. Before cleanup, the private PID file must identify a live
-PID in that cgroup and QMP `query-name` must match the guest. Cleanup requests QMP
+`/machine.slice/<unit>` as an actual cgroup membership entry. Before cleanup, the
+private PID file must identify a live PID in that cgroup and QMP `query-name` must
+match the guest; the proven PID is retained rather than rereading a PID file that
+QEMU may remove. Cleanup requests QMP
 `quit`, waits for process disappearance, and may stop only that exact scope after
 ownership was proven. It never kills a sudo or launcher process. Startup/exit
 diagnostics are retained with private scratch on failure; ambiguous ownership is
 a hard failure. Never run this test on a developer or self-hosted host. Failures
-must be investigated, not skipped or converted to pass.
+must be investigated, not skipped or converted to pass. A successful terminal
+proof line records the shared windows, guest identities, overlap finding,
+migration completion, destination running state, cross-generation invalidation,
+sustained-window count, capability JSON, and verified cleanup.

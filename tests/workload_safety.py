@@ -101,6 +101,46 @@ class WorkloadSafetyTests(unittest.TestCase):
                 _MODULE['cleanup_guest'](guest, 123, '/systemctl')
         stop.assert_called_once()
 
+    def test_shared_windows_require_three_complete_valid_guest_windows(self):
+        validate = _MODULE['validate_shared_windows']
+        valid = {'generation_stable': True, 'interval_seconds': .6, 'cpu_cores': .02}
+        validate([[dict(valid), dict(valid)] for _ in range(3)], ['a', 'b'])
+        for windows in (
+                [[dict(valid), dict(valid)] for _ in range(2)],
+                [[dict(valid)] for _ in range(3)],
+                [[dict(valid), {'generation_stable': False, 'interval_seconds': .6,
+                                'cpu_cores': .02}] for _ in range(3)],
+                [[dict(valid), {'generation_stable': True, 'interval_seconds': None,
+                                'cpu_cores': .02}] for _ in range(3)]):
+            with self.assertRaises(_MODULE['QualificationError']):
+                validate(windows, ['a', 'b'])
+
+    def test_migration_requires_valid_local_deltas_and_rejects_cross_generation(self):
+        class Snapshot:
+            def __init__(self, delta, generation):
+                self.result, self.generation = delta, generation
+            def delta(self, before):
+                return self.result
+            def to_dict(self):
+                return {'generation': self.generation, 'version': 2, 'uuid': None}
+        stable_idle = {'generation_stable': True, 'cpu_cores': .0}
+        stable_busy = {'generation_stable': True, 'cpu_cores': .1}
+        src_before = Snapshot(None, '/machine.slice/source')
+        src_after = Snapshot(stable_idle, '/machine.slice/source')
+        dst_before = Snapshot(None, '/machine.slice/dest')
+        dst_after = Snapshot(stable_busy, '/machine.slice/dest')
+        dst_after.delta = lambda before: ({'generation_stable': False} if before is src_before else stable_busy)
+        src_delta, dst_delta = _MODULE['validate_migration_deltas'](
+            src_before, src_after, dst_before, dst_after)
+        self.assertEqual(src_delta, stable_idle)
+        self.assertEqual(dst_delta, stable_busy)
+        dst_after.delta = lambda before: stable_busy
+        with self.assertRaisesRegex(_MODULE['QualificationError'], 'cross-generation'):
+            _MODULE['validate_migration_deltas'](src_before, src_after, dst_before, dst_after)
+        dst_after.generation = src_before.generation
+        with self.assertRaisesRegex(_MODULE['QualificationError'], 'distinct source/destination'):
+            _MODULE['validate_migration_deltas'](src_before, src_after, dst_before, dst_after)
+
     def test_cleanup_propagates_fallback_error_after_attempt(self):
         guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
                  'qmp': '/private/qmp', 'pid': mock.Mock(), 'owned_pid': 456}

@@ -29,7 +29,7 @@ The legacy `cgroupspy.trees.VMTree` remains distinct: its `.vms` is dictionary-s
 
 ## Snapshots and units
 
-`metrics.snapshot(vm, fields=None)` accepts a VM record with `.version`, `.name`, and `.node`; optional fields are a subset of `cpu`, `memory`, `pressure`, `io`, `vcpus`. Empty selection still returns identity/timestamp. Unknown fields raise `ValueError`; stale or changed cgroup identity raises `RuntimeError`. `Snapshot.to_dict()` returns JSON-safe primitives. `Snapshot.delta(before)` takes another Snapshot or its dictionary and yields `interval_seconds`, `generation_stable`, `counter_deltas`, `rates`, `cpu_cores`, `throttled_periods_pct`, `oom_kills`, `memory_current_bytes`, `memory_max_bytes`, memory delta, per-device and aggregate I/O rates, vCPU rates, and PSI stall deltas. Detailed fields and v1/v2 differences are in [metrics](metrics.md).
+`metrics.snapshot(vm, fields=None)` accepts a VM record with `.version`, `.name`, and `.node`; optional fields are a subset of `cpu`, `memory`, `pressure`, `io`, `vcpus`. Empty selection still returns identity/timestamp. Unknown fields raise `ValueError`; stale or changed cgroup identity raises `RuntimeError`. `Snapshot.to_dict()` returns JSON-safe primitives. `Snapshot.delta(before)` takes another Snapshot or its dictionary and yields `interval_seconds`, `generation_stable`, `counter_deltas`, `rates`, `cpu_cores`, `cpu_percent`, `throttled_periods_pct`, `oom_kills`, `memory_current_bytes`, `memory_max_bytes`, memory delta, per-device and aggregate I/O rates, vCPU rates, and PSI stall deltas. `metrics.capabilities(vm)` reports per-interface `available`, `unavailable`, `denied`, `unsupported`, `invalid`, or proven `unlimited` states without changing legacy snapshot statuses. Detailed fields and v1/v2 differences are in [metrics](metrics.md).
 
 Units are explicit: CPU use is normalized to CPU-seconds divided by elapsed wall-seconds (`cpu_cores`); throttled periods are percent; memory is bytes; I/O rates are bytes/second and operations/second; PSI `total` is microseconds; per-sample native CPU counters retain their documented source unit. v1 CPU accounting commonly reports nanoseconds; v2 reports microseconds. Do not compare raw values without their unit.
 
@@ -43,7 +43,7 @@ Units are explicit: CPU use is normalized to CPU-seconds divided by elapsed wall
 
 ## Events
 
-`events.watch(vm_or_node, timeout=1.0, psi=None)` returns a context-managed iterator of `Event` values. `poll(timeout=None)` yields the next event or no event at timeout; `.to_dict()` serializes an event. Watchers observe available cgroup event files and can register explicit PSI trigger requests on supported v2 files. They do not change resource limits. Unsupported files/endpoints remain unavailable; see [events](events.md) for supported inputs and cleanup.
+`events.watch(vm_or_node, timeout=1.0, psi=None)` returns a context-managed iterator of `Event` values. `poll(timeout=None)` yields the next event or no event at timeout; `.to_dict()` serializes an event. The default watcher observes native v2 event files and can register explicit PSI trigger requests on supported v2 files. `events.watch_v1(vm, timeout=1.0)` is a separate bounded, pull-based sampler for selected v1 signals; it is not a promise of kernel notifications for every v1 event. Neither watcher changes resource limits. Unsupported files/endpoints remain unavailable; see [events](events.md) for exact inputs and cleanup.
 
 ## Topology and units
 
@@ -54,6 +54,15 @@ Units are explicit: CPU use is normalized to CPU-seconds divided by elapsed wall
 ## Native v2 and policies
 
 `V2Tree(root_path, writable=False, delegated=False, ...)` and native nodes expose kernel-native controller state; the default is read-only. Mutations require explicit writable/delegated construction plus caller ownership. `ResourcePolicy(...).plan(vm_or_v2node)` creates a diffable plan; `.diff()` and `.to_dict()` are safe planning operations. `.apply(ownership_confirmed=True)` is an explicit write operation and may partially apply: inspect `ApplyError` details and read back state. These APIs do not own or coordinate libvirt/systemd. See [v2](cgroup-v2.md), [control extensions](control-extensions.md), and [policies](policies.md).
+
+## Manager adapters
+
+Optional manager adapters in `cgroupspy.managers` provide dry-run plans and
+explicitly requested runtime-only operations for supported libvirt and systemd
+settings. They verify manager identity and read back requested state; unsupported
+or incompatible settings fail closed. They do not use fallback cgroup writes.
+Exact inputs, limits, partial-apply behavior and non-persistence guarantees are
+documented in [policies](policies.md#manager-native-runtime-coordination).
 
 ## Exporters
 
