@@ -104,7 +104,8 @@ def validate_migration_deltas(src_before, src_after, dst_before, dst_after):
             source_identity.get('version') == destination_identity.get('version') and
             source_identity.get('uuid') == destination_identity.get('uuid')):
         raise QualificationError('migration did not expose distinct source/destination identity')
-    if dst_after.delta(src_before).get('generation_stable') is not False:
+    mixed = dst_after.delta(src_before)
+    if mixed.get('generation_stable') is not False or mixed.get('cpu_cores') is not None:
         raise QualificationError('cross-generation migration delta was not invalidated')
     return src_delta, dst_delta
 
@@ -255,11 +256,6 @@ def main():
         validate_shared_windows(windows, names)
         with VMTree.discover(root_path='/sys/fs/cgroup/machine.slice', version=2) as inv:
             evidence = analyse_contention([inv.get_vm_node(n) for n in names])
-        reports = evidence.get('reports', [])
-        overlaps = [f for f in evidence.get('findings', []) if f.get('code') == 'shared_window_cpu_overlap']
-        if (len(reports) != 2 or not all(r.get('delta', {}).get('cpu_cores', 0) > 0 for r in reports) or
-                not overlaps or set(overlaps[0].get('guests', [])) != set(names)):
-            raise QualificationError('contention evidence missing for concurrent guests')
             sustained_vms = [inv.get_vm_node(n) for n in names]
             expected_identity = {vm.raw_path: vm.name for vm in sustained_vms}
             sustained = analyse_contention(sustained_vms, interval=.2, samples=4)
@@ -273,6 +269,11 @@ def main():
                 if (row.get('requested_windows') != 3 or row.get('valid_windows') != 3 or
                         len(cpu_windows) != 3 or any(value is None for value in cpu_windows)):
                     raise QualificationError('shared sustained report lacks three readable valid windows: ' + name)
+        reports = evidence.get('reports', [])
+        overlaps = [f for f in evidence.get('findings', []) if f.get('code') == 'shared_window_cpu_overlap']
+        if (len(reports) != 2 or not all(r.get('delta', {}).get('cpu_cores', 0) > 0 for r in reports) or
+                not overlaps or set(overlaps[0].get('guests', [])) != set(names)):
+            raise QualificationError('contention evidence missing for concurrent guests')
         source = guests[0]
         migration = scratch / 'migration.sock'
         target_name = source['name'] + 'dst'
@@ -303,8 +304,8 @@ def main():
             src_before, dst_before = src.snapshot(), dest.snapshot()
             time.sleep(.8)
             src_after, dst_after = src.snapshot(), dest.snapshot()
-            # delta() returns None on generation/CPU identity invalidation; never treat that as zero.
-            src_delta, dst_delta = validate_migration_deltas(src_before, src_after, dst_before, dst_after)
+            # Cross-generation deltas must not supply a CPU rate.
+            _, dst_delta = validate_migration_deltas(src_before, src_after, dst_before, dst_after)
             capabilities = metric_capabilities(dest)
     finally:
         errors = []
@@ -329,10 +330,11 @@ def main():
             print('cleanup errors during qualification failure: ' + message, file=sys.stderr)
         else:
             shutil.rmtree(str(scratch))
-            print('shared_windows=3 guests={0}; contention=shared_window_cpu_overlap; migration=completed; '
-                  'destination_status=running; cross_generation=invalidated; sustained_windows=3_per_guest; '
-                  'metrics_capabilities={1}; cleanup=verified'.format(
-                      ','.join(names), json.dumps(capabilities, sort_keys=True)))
+
+    print('shared_windows=3 contention_guests={0}; contention=shared_window_cpu_overlap; migration=completed; '
+          'destination_status=running; cross_generation=invalidated; sustained_windows=3_per_guest; '
+          'destination_cpu={2:.3f}; metrics_capabilities={1}; cleanup=verified'.format(
+              len(names), json.dumps(capabilities, sort_keys=True), dst_delta['cpu_cores']))
 
 
 if __name__ == '__main__':
