@@ -239,6 +239,11 @@ class CpuSetController(Controller):
     sched_relax_domain_level = IntegerFile("cpuset.sched_relax_domain_level")
 
 
+class FreezerController(Controller):
+    """Native read-only v1 freezer state."""
+    state = BaseFileInterface("freezer.state", readonly=True)
+
+
 class MemoryController(Controller):
 
     """

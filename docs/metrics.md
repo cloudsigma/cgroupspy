@@ -28,3 +28,11 @@ A native v2 sample reuses one anchored directory for the aggregate file reads.
 Sampling is not atomic; a detected replacement during collection raises
 `RuntimeError` rather than returning a mixed sample. `fields=[]` selects only
 identity and timestamp; unknown resource names raise `ValueError`.
+
+`metrics.capabilities(vm)` provides additive per-interface status strings. A
+missing path is `unavailable`, permission errors are `denied`, kernel
+unsupported errors are `unsupported`, malformed successful reads are
+`invalid`, and proven native unlimited limit values are `unlimited`. These
+statuses do not change the existing legacy snapshot availability fields.
+`Snapshot.delta(before)` also exposes `cpu_percent`, equal to `cpu_cores * 100`
+(one fully occupied CPU is 100%; multi-core use may exceed 100%).

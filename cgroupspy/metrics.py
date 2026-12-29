@@ -355,7 +355,10 @@ class Snapshot(object):
         periods, limited = changes.get('cpu_periods'), changes.get('throttled_periods')
         result = {'interval_seconds': elapsed if usable else None, 'generation_stable': valid,
                   'counter_deltas': changes, 'rates': rates, 'availability': dict(now['availability']),
-                  'cpu_cores': rates.get('cpu_usage_seconds'), 'oom_kills': changes.get('oom_kills'),
+                  'cpu_cores': rates.get('cpu_usage_seconds'),
+                  'cpu_percent': (100.0 * rates['cpu_usage_seconds']
+                                  if rates.get('cpu_usage_seconds') is not None else None),
+                  'oom_kills': changes.get('oom_kills'),
                   'throttled_usec': changes.get('throttled_usec'),
                   'throttled_periods_pct': 100.0 * limited / periods
                   if periods and limited is not None else None}
@@ -418,3 +421,84 @@ def snapshot(vm, fields=None):
     if generation != _identity(native) or (hasattr(vm, 'is_stale') and vm.is_stale()):
         raise RuntimeError('VM cgroup changed while sampling; refresh the inventory')
     return Snapshot(data)
+
+
+def capabilities(vm):
+    """Report per-interface native evidence without changing snapshot statuses."""
+    if hasattr(vm, 'is_stale') and vm.is_stale():
+        raise RuntimeError('VM cgroup was replaced; refresh the inventory')
+    version = int(vm.version)
+    if version not in (1, 2):
+        raise ValueError('Unsupported cgroup version')
+    native, unified = vm.node, version == 2
+    generation = _identity(native)
+    files = [('cpu_usage', 'cpu.stat' if unified else 'cpuacct.usage', _stats if unified else _count),
+             ('cpu_limit', 'cpu.max' if unified else 'cpu.cfs_quota_us', _quota if unified else int),
+             ('memory_current', 'memory.current' if unified else 'memory.usage_in_bytes', _count),
+             ('memory_limit', 'memory.max' if unified else 'memory.limit_in_bytes', v2._parse_limit if unified else int),
+             ('memory_events', 'memory.events' if unified else 'memory.oom_control', _stats)]
+    if unified:
+        files.extend((('pressure_cpu', 'cpu.pressure', _psi), ('pressure_memory', 'memory.pressure', _psi),
+                      ('pressure_io', 'io.pressure', _psi), ('io', 'io.stat', v2._keyed)))
+    else:
+        files.extend((('memory_failcnt', 'memory.failcnt', _count),
+                      ('io_bytes', 'blkio.throttle.io_service_bytes', _legacy_io),
+                      ('io_operations', 'blkio.throttle.io_serviced', _legacy_io)))
+    result = {}
+    for key, filename, parser in files:
+        try:
+            if hasattr(native, 'read_raw'):
+                raw = native.read_raw(filename)
+            else:
+                backing = _physical(native, filename.partition('.')[0])
+                if backing is None:
+                    result[key] = 'unavailable'
+                    continue
+                root = backing.full_path
+                name = filename.encode('ascii') if isinstance(root, bytes) else filename
+                with open(os.path.join(root, name), 'rb') as stream:
+                    raw = stream.read().decode('ascii')
+        except UnicodeDecodeError:
+            result[key] = 'invalid'
+            continue
+        except (IOError, OSError) as exc:
+            if exc.errno in (errno.EACCES, errno.EPERM):
+                status = 'denied'
+            elif exc.errno in (errno.ENODEV, errno.EOPNOTSUPP):
+                status = 'unsupported'
+            elif exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                status = 'unavailable'
+            else:
+                status = 'error'
+            result[key] = status
+            continue
+        try:
+            value = parser(raw.strip())
+        except (ValueError, TypeError, IndexError, OverflowError):
+            result[key] = 'invalid'
+            continue
+        status = 'available'
+        if key == 'cpu_usage' and unified and value.get('usage_usec') is None:
+            status = 'invalid'
+        elif key == 'memory_events' and unified and not all(x in value for x in ('oom', 'oom_kill')):
+            status = 'invalid'
+        elif key == 'memory_events' and not unified and 'under_oom' not in value:
+            status = 'invalid'
+        elif key == 'cpu_limit' and not unified and value < -1:
+            status = 'invalid'
+        elif key == 'memory_limit' and not unified and value < -1:
+            status = 'invalid'
+        elif key == 'memory_limit' and unified and value is not None and value < 0:
+            status = 'invalid'
+        elif key == 'cpu_limit' and ((unified and value[0] is None) or (not unified and value == -1)):
+            status = 'unlimited'
+        elif key == 'memory_limit' and (value is None or (not unified and value == -1)):
+            status = 'unlimited'
+        result[key] = status
+    if unified:
+        result['memory_failcnt'] = 'unsupported'
+    else:
+        result.update({'pressure_cpu': 'unsupported', 'pressure_memory': 'unsupported', 'pressure_io': 'unsupported'})
+    if generation != _identity(native) or (hasattr(vm, 'is_stale') and vm.is_stale()):
+        raise RuntimeError('VM cgroup changed while checking capabilities; refresh the inventory')
+    return result

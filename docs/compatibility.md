@@ -1,5 +1,30 @@
 # Compatibility contract
 
+## Development stability and evolution
+
+This is guidance for the evolving API, not an assertion of released 1.0
+stability. Preserve existing public names and call forms where practical;
+prefer additive features with conservative defaults. Changes to signatures,
+return values, units, or read-only versus mutating behavior require explicit
+review and regression coverage. Do not remove or rename aliases as part of
+routine additive development. Any future deprecation should identify a
+replacement, provide a transition period and warning where feasible, and
+reserve removal for an explicitly announced compatibility boundary.
+
+The legacy grouped-tree API and newer VM inventory, native v2, watcher,
+metrics, and diagnostics APIs coexist; they are not interchangeable objects.
+Consumers should migrate explicitly. Dictionary snapshots, reports, findings,
+and contention results may gain keys and optional evidence fields. Tolerate
+unknown keys and absent/`None` optional values. Do not interpret unavailable,
+denied, unsupported, or unknown observations as zero. Byte values are bytes
+unless a field explicitly says otherwise; rate field names include units.
+
+Kernel/controller capability varies, and optional integrations require their
+own packages. Stubs cannot express every dynamic descriptor or runtime
+capability, while Python 2.7 / 3.6+ support constrains annotation syntax.
+Static typing is not kernel/runtime acceptance and this guide does not promise
+cross-kernel parity or production acceptance.
+
 0.3.0 extends the existing v1 API and adds a separate native v2 backend. The
 package metadata continues to accept Python 2.7 and Python 3.6 or newer, with
 Python 3.0-3.5 excluded. Retaining old interpreter compatibility does not change

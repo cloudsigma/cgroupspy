@@ -7,66 +7,92 @@ ceilings. CPU cores are converted to `cpu.max` quota using the period currently
 reported by the target; `cpu_cores=2` means two cores, not a percent. The
 resulting quota must be an integer of at least 1000 usec. The sparse I/O form
 requires one major:minor device, and `read_bps='max'` is accepted explicitly.
-Memory strings accept the exact
-IEC/SI units supported by `cgroupspy.units` (`GiB` is binary, `GB` decimal).
-Rates use byte/s strings such as `MiB/s`; bare numeric rates mean B/s. I/O
-settings apply to one explicit major:minor `device`.
+Memory strings accept the exact IEC/SI units supported by `cgroupspy.units`
+(`GiB` is binary, `GB` decimal). Rates use byte/s strings such as `MiB/s`; bare
+numeric rates mean B/s. I/O settings apply to one explicit major:minor `device`.
 
 ```python
 policy = ResourcePolicy(cpu_cores=4, memory_high='14GiB',
                         memory_max='16GiB', device='8:0', read_iops=5000)
 plan = policy.plan(native_v2_node)
-print(plan.to_dict())       # reads capabilities/files and shows the diff
+print(plan.to_dict())
 result = plan.apply(ownership_confirmed=True)
 ```
 
 Planning and `diff()` are read-only. Inventory VM records are always
-inspection-only, even when they reference a native node; they are manager-owned.
-Apply accepts only an explicitly supplied native v2 node whose tree was opened
-with `writable=True, delegated=True`, and requires a positive caller assertion
-that the selected subtree is unmanaged. The assertion is not authorization.
-Known systemd/libvirt paths are refused. No controllers are enabled, processes
-migrated, v1 controls altered, or manager interfaces bypassed.
+inspection-only. Direct apply accepts only explicitly writable delegated v2
+nodes and refuses known systemd/libvirt-managed paths. No controllers are
+enabled, processes migrated, or manager interfaces bypassed. It is
+non-transactional; `ApplyError` reports completed fields and failed field,
+without rollback. Re-plan after changes. Limits below current memory usage can
+trigger reclaim or OOM. `memory.high` is a watermark, not a hard cap. These
+policy APIs are unreleased source-tree functionality, not part of PyPI 0.3.1.
 
-Apply requires `ownership_confirmed is True` (not merely a truthy value), checks
-that no path component is a systemd `.scope`, `.slice` or `.service` or a
-libvirt-managed component, and pins the target directory descriptor throughout
-preflight and writes. Target identity and every planned value are checked before
-any mutation and identity is rechecked for each command. Finite memory max is
-raised before memory high when the requested max exceeds the current finite max;
-otherwise memory high precedes memory max. I/O verification is scoped to the
-requested device and desired keys, preserving unrelated device fields. A no-op
-returns
-`status='no-op'`; successful changes return `status='applied'`. `ApplyError`
-reports `original_error`, completed fields and `failed_field`; earlier writes
-remain applied and there is no atomicity or automatic rollback. A mismatch or
-concurrent change fails closed. Kernel availability, permissions, resource
-limits and controller configuration can prevent application; readback is the
-acceptance evidence, not the plan alone.
+## Manager-native runtime coordination
 
-CPU lists are bounded to index 1,048,575 and require canonical sorted,
-nonoverlapping ranges without leading zeros. Boolean, non-finite and invalid
-numeric inputs are rejected; v1 controls are not written. The implementation
-does not infer safe ownership from path names, choose CPUs from topology, or
-promise a transaction. Linux control writes are non-transactional: if a later
-write or readback fails, `ApplyError` reports completed fields and the failed
-field, while earlier mutations remain in effect.
+Use explicit adapters in `cgroupspy.managers` to coordinate through an owner;
+these never fall back to cgroup-file writes and do not persist configuration.
+Optional manager bindings are lazy: importing cgroupspy does not import libvirt
+or D-Bus libraries.
 
-`cpu_cores='max'` clears the quota without changing the period. The high-level
-policy accepts at least 0.01 cores and a whole quota of at least 1,000 µs at
-the target's current period. Use the native API for kernel-specific cases.
-Zero I/O rates are not an unlimited sentinel; use `'max'`. Memory limits below
-current usage carry a warning; changing them can block for reclaim or cause
-an OOM kill. A supplied finite memory high watermark cannot exceed a supplied
-finite maximum. A missing interface stays visible in the dry-run report and
-prevents application. Re-plan after changes; replay of a stale plan is refused.
+### Libvirt
 
-`memory.high` is a reclaim/throttling watermark, not a hard cap: tasks can
-exceed it while reclaim is attempted. CPU quota limits sustained CPU time;
-`cpu.stat` throttling counters help observe periods in which the quota bound
-was reached. A dry-run plan reports intended changes and capability findings
-only; it does not prove that the kernel will accept them or that an apply has
-occurred. These policy APIs are unreleased source-tree functionality, not part
-of PyPI 0.3.1. Migration from 0.3.1 adds no implicit writes: identify a
-separately owned delegated subtree, use explicit v2 nodes, and opt into apply
-only after reviewing ownership and diff.
+Inject an already-open, writable libvirt domain object and the exact trusted
+UUID. The adapter verifies UUID and active domain ID at plan/apply preflight.
+Only total-domain `cpu_cores` is supported, using libvirt's live scheduler
+parameters `global_quota` and `global_period` (formatdomain support from
+libvirt 1.3.3). The requested total quota is checked for exact representability
+at the domain's current period; the setter sends only `{'global_quota': ...}`
+and period changes invalidate the plan. Per-vCPU quotas are never substituted.
+Memory is rejected because `setMemoryFlags` changes the balloon target, not a
+hard memory maximum. The runtime quota does not change domain XML or survive restart.
+
+```python
+from cgroupspy.managers import LibvirtManager
+from cgroupspy.policies import ResourcePolicy
+adapter = LibvirtManager(domain, expected_uuid='exact-domain-uuid')
+plan = adapter.plan(ResourcePolicy(cpu_cores=0.75))
+print(plan.to_dict())
+result = plan.apply(ownership_confirmed=True)
+```
+
+### systemd
+
+Inject systemd's Manager D-Bus object and a Properties proxy bound to the
+object path returned by `Manager.GetUnit`. The adapter accepts only service or
+scope units, calls `Properties.GetAll(interface)` with one interface argument,
+and requires exact `Id`, active state, and the 16-byte `InvocationID` (accepted
+as bytes/byte-array or canonical hex). It uses
+`Manager.SetUnitProperties(unit, True, [(name, dbus.UInt64(value))])`; `True`
+means runtime-only. A `uint64_factory` injection may be used for tests. It supports `cpu_cores` as quota per second via
+`CPUQuotaPerSecUSec`, and `memory_max` via `MemoryMax` on the unit's Service or
+Scope interface. The CPU value is a number of cores: `0.75` becomes 750,000
+microseconds of quota per second (750m), not 75,000; this is a core
+quantity, not a percent-form input. Quotas
+must map exactly to integer microseconds per second. Memory is an exact byte
+count (or supported size string). systemd's `UINT64_MAX` is the unlimited
+sentinel, so finite manager limits must be strictly below it. Unsupported unit
+kinds, fields, unsigned-range violations, and unlimited requests are refused.
+
+```python
+from cgroupspy.managers import SystemdManager
+from cgroupspy.policies import ResourcePolicy
+adapter = SystemdManager(manager_dbus, properties_dbus,
+                         'worker.service', expected_invocation_id)
+plan = adapter.plan(ResourcePolicy(cpu_cores=0.75))
+print(plan.to_dict())
+result = plan.apply(ownership_confirmed=True)
+```
+
+Both plans are dry-run until applied. Apply requires literal `True` ownership
+confirmation, repeats target identity and value preflight, avoids redundant
+writes, and reads back each change. `ApplyError.completed` identifies completed
+fields and `failed_field` identifies the failure; manager APIs are not
+transactional and earlier runtime changes are not rolled back. Permissions,
+manager policy, races after preflight, unsupported properties, and readback
+failure remain possible. Adapters do not discover credentials, connect to
+daemons, modify units/domains, or constitute an authorization boundary. Use
+only on workloads whose manager ownership and operational impact you control.
+The requested manager values are sparse; omitted settings are untouched.
+Manager writes are not atomic: multi-field systemd application can leave earlier
+fields changed when a later field fails. Re-plan and inspect before retrying.

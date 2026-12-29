@@ -87,6 +87,7 @@ def _parser():
         child.add_argument('--json', action='store_true', default=argparse.SUPPRESS, help='emit JSON')
         child.add_argument('--vm', help='guest name, UUID, or exact raw cgroup path', default=argparse.SUPPRESS)
         child.add_argument('--interval', type=float, help='sampling interval, 0 < seconds <= 60', default=argparse.SUPPRESS)
+        child.add_argument('--samples', type=int, help='snapshots (2-10; yields samples-1 contention windows) for sustained diagnostics; default is two snapshots/one window', default=argparse.SUPPRESS)
         child.add_argument('--repeat', type=float, help='refresh top every N seconds (finite, <= 60)', default=argparse.SUPPRESS)
         child.add_argument('--libvirt', action='store_true', default=argparse.SUPPRESS, help='opt in to read-only libvirt UUID lookup')
     return p
@@ -170,7 +171,7 @@ def _run(args, out, err):
         if args.command == 'list':
             return [dict(name=v.name, uuid=v.uuid, raw_path=v.raw_path, version=v.version) for v in inv.vms]
         if args.command == 'contention':
-            return analyse_contention(inv.vms, args.interval)
+            return analyse_contention(inv.vms, args.interval, getattr(args, 'samples', 1))
         if args.command == 'top':
             return _top(args, inv, out, err)
         selected = _resolve(inv, args.vm)
@@ -185,8 +186,8 @@ def _run(args, out, err):
 
 
 def main(argv=None, stdout=None, stderr=None):
-    out = stdout or sys.stdout
-    err = stderr or sys.stderr
+    out = stdout if stdout is not None else sys.stdout
+    err = stderr if stderr is not None else sys.stderr
     parser = _parser()
     try:
         args = parser.parse_args(argv)
@@ -195,6 +196,8 @@ def main(argv=None, stdout=None, stderr=None):
             return 0
         if args.interval is not None:
             _interval(args.interval)
+        if hasattr(args, 'samples') and args.command != 'contention':
+            raise ValueError('--samples is only valid with contention')
         if args.repeat is not None:
             _interval(args.repeat)
             if args.command != 'top':

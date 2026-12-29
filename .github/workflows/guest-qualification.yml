@@ -49,3 +49,48 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
           PYTHONPATH: ${{ github.workspace }}
         run: sg libvirt -c '/usr/bin/python3 tests/integration_guest.py'
+
+  manager-qualification:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install runner-packaged QEMU, libvirt and D-Bus bindings
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 libvirt-daemon-system libvirt-daemon-driver-qemu libvirt-clients python3-libvirt python3-dbus dbus-user-session
+      - name: Allow runner account to use system libvirt
+        run: |
+          sudo usermod -aG libvirt "$USER"
+          echo "LIBVIRT_DEFAULT_URI=qemu:///system" >> "$GITHUB_ENV"
+      - name: Start this disposable runner account's user manager
+        run: |
+          uid=$(id -u)
+          sudo systemctl start "user@${uid}.service"
+          for i in $(seq 1 20); do
+            if test -S "/run/user/${uid}/bus"; then break; fi
+            sleep 1
+          done
+          test -S "/run/user/${uid}/bus"
+      - name: Verify emulation support and start libvirt
+        run: |
+          test -x /usr/bin/qemu-system-x86_64
+          /usr/bin/qemu-system-x86_64 -accel help | grep -Fx tcg
+          sudo systemctl start libvirtd || sudo systemctl start virtqemud
+          for i in $(seq 1 20); do
+            if sg libvirt -c 'virsh -c qemu:///system list --all' >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          echo 'Local libvirt system connection was not ready' >&2
+          exit 1
+      - name: Exercise manager APIs only on newly-created transients
+        env:
+          CGROUPSPY_RUN_GUEST_QUALIFICATION: '1'
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          PYTHONPATH="$GITHUB_WORKSPACE" /usr/bin/python3 -B -m unittest tests.manager_safety -v
+          sg libvirt -c 'XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus PYTHONPATH="$GITHUB_WORKSPACE" /usr/bin/python3 tests/manager_qualification.py'

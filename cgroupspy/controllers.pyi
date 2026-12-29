@@ -44,6 +44,8 @@ class CpuSetController(Controller):
     memory_spread_slab: bool
     sched_load_balance: bool
     sched_relax_domain_level: int
+class FreezerController(Controller):
+    state: str
 class MemoryController(Controller):
     failcnt: int
     memsw_failcnt: int

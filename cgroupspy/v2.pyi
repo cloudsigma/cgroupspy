@@ -9,11 +9,13 @@ class BatchWriteError(IOError):
     completed: Tuple[str, ...]
     record_index: int
     original_error: BaseException
+    def __init__(self, path: Any, completed: Iterable[str], failed_record: str, original_error: BaseException) -> None: ...
 class CpuMax(NamedTuple):
     quota_us: Limit
     period_us: int
 class V2Tree:
-    root: 'V2Node'
+    @property
+    def root(self) -> 'V2Node': ...
     root_path: str
     writable: bool
     delegated: bool
@@ -25,6 +27,7 @@ class V2Tree:
     def walk(self) -> Iterator['V2Node']: ...
 class V2Node:
     tree: V2Tree
+    def __init__(self, tree: V2Tree, parts: Iterable[str]) -> None: ...
     @property
     def path(self) -> str: ...
     @property
@@ -158,11 +161,16 @@ class V2CpuSetController:
     def mems_effective(self) -> Set[int]: ...
 class V2PidsController:
     node: V2Node
-    current: int
-    max: Limit
-    peak: int
-    events: Dict[str, int]
-    events_local: Dict[str, int]
+    @property
+    def current(self) -> int: ...
+    @property
+    def max(self) -> Limit: ...
+    @property
+    def peak(self) -> int: ...
+    @property
+    def events(self) -> Dict[str, int]: ...
+    @property
+    def events_local(self) -> Dict[str, int]: ...
 class V2IOController:
     node: V2Node
     @property
@@ -179,10 +187,15 @@ class V2IOController:
 class HugepageView:
     node: V2Node
     page_size: str
-    current: int
-    max: Limit
-    events: Dict[str, int]
+    def __init__(self, node: V2Node, page_size: str) -> None: ...
+    @property
+    def current(self) -> int: ...
+    @property
+    def max(self) -> Limit: ...
+    @property
+    def events(self) -> Dict[str, int]: ...
 class HugepageController:
     node: V2Node
-    sizes: Tuple[str, ...]
+    @property
+    def sizes(self) -> Tuple[str, ...]: ...
     def __getitem__(self, page_size: str) -> HugepageView: ...
