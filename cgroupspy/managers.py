@@ -34,7 +34,9 @@ def _memory_bytes(value):
         from .units import parse_bytes
         n = parse_bytes(value)
     else: raise PolicyError('Memory limit must be exact bytes or a size string')
-    if n <= 0: raise PolicyError('Memory limit must be positive')
+    # systemd uses UINT64_MAX as the sentinel for "infinity", not a finite limit.
+    if n <= 0 or n >= 18446744073709551615:
+        raise PolicyError('Memory limit must be a positive finite systemd uint64')
     return n
 
 
@@ -123,6 +125,8 @@ class LibvirtManager(object):
             desired = _cpu_cores(policy.values['cpu_cores'])
             micros = desired * period
             if micros != int(micros): raise PolicyError('CPU quota is not exactly representable at domain period')
+            if int(micros) < 1000:
+                raise PolicyError('Libvirt CPU quota must be at least 1000 microseconds')
             operations = [('cpu_cores', (int(micros), period))]
         current = {'cpu_cores': (quota, period)}
         return ManagerPlan('libvirt', self, ident, operations, current, self._identity)
@@ -180,6 +184,8 @@ class SystemdManager(object):
             desired = _cpu_cores(policy.values['cpu_cores'])
             raw = desired * 1000000
             if raw != int(raw): raise PolicyError('CPU quota must be exact integer microseconds per second')
+            if int(raw) <= 0 or int(raw) > 18446744073709551615:
+                raise PolicyError('CPU quota is outside systemd unsigned 64-bit range')
             current['cpu_cores'] = int(props['CPUQuotaPerSecUSec'])
             operations.append(('cpu_cores', int(raw)))
         if 'memory_max' in policy.values:

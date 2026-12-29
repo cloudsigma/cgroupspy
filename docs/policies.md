@@ -51,7 +51,7 @@ hard memory maximum. The runtime quota does not change domain XML or survive res
 from cgroupspy.managers import LibvirtManager
 from cgroupspy.policies import ResourcePolicy
 adapter = LibvirtManager(domain, expected_uuid='exact-domain-uuid')
-plan = adapter.plan(ResourcePolicy(memory_max='8GiB'))
+plan = adapter.plan(ResourcePolicy(cpu_cores=0.75))
 print(plan.to_dict())
 result = plan.apply(ownership_confirmed=True)
 ```
@@ -66,16 +66,20 @@ as bytes/byte-array or canonical hex). It uses
 `Manager.SetUnitProperties(unit, True, [(name, dbus.UInt64(value))])`; `True`
 means runtime-only. A `uint64_factory` injection may be used for tests. It supports `cpu_cores` as quota per second via
 `CPUQuotaPerSecUSec`, and `memory_max` via `MemoryMax` on the unit's Service or
-Scope interface. Quotas must map exactly to integer microseconds per second.
-Unsupported unit kinds, fields, unsigned-range violations, and unlimited
-requests are refused.
+Scope interface. The CPU value is a number of cores: `0.75` becomes 750,000
+microseconds of quota per second (750m), not 75,000; this is a core
+quantity, not a percent-form input. Quotas
+must map exactly to integer microseconds per second. Memory is an exact byte
+count (or supported size string). systemd's `UINT64_MAX` is the unlimited
+sentinel, so finite manager limits must be strictly below it. Unsupported unit
+kinds, fields, unsigned-range violations, and unlimited requests are refused.
 
 ```python
 from cgroupspy.managers import SystemdManager
 from cgroupspy.policies import ResourcePolicy
 adapter = SystemdManager(manager_dbus, properties_dbus,
                          'worker.service', expected_invocation_id)
-plan = adapter.plan(ResourcePolicy(cpu_cores=1.5, memory_max='2GiB'))
+plan = adapter.plan(ResourcePolicy(cpu_cores=0.75))
 print(plan.to_dict())
 result = plan.apply(ownership_confirmed=True)
 ```
@@ -89,3 +93,6 @@ manager policy, races after preflight, unsupported properties, and readback
 failure remain possible. Adapters do not discover credentials, connect to
 daemons, modify units/domains, or constitute an authorization boundary. Use
 only on workloads whose manager ownership and operational impact you control.
+The requested manager values are sparse; omitted settings are untouched.
+Manager writes are not atomic: multi-field systemd application can leave earlier
+fields changed when a later field fails. Re-plan and inspect before retrying.
