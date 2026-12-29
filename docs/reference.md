@@ -1,6 +1,6 @@
 # Operator and API reference
 
-This page describes the public surface present in this development source tree. See [published versus checkout status](index.md#published-package-versus-this-source-tree) before assuming it exists in PyPI 0.3.1. Check callable docstrings and source for checkout-specific additions.
+This page describes the 1.0.0 source API. Verify public artifact availability and installed version using the [installation guide](installation.md).
 
 ## Module map
 
@@ -16,6 +16,7 @@ This page describes the public surface present in this development source tree. 
 | `cgroupspy.events` | `watch`, `Watcher`, `Event` | Read-only event and optional PSI notification observation. |
 | `cgroupspy.units` | `parse_bytes`, `parse_rate`, `parse_cpu`, `format_bytes` | Explicit unit conversion. |
 | `cgroupspy.policies` | `ResourcePolicy`, `PolicyPlan` | Plan/diff/apply for explicitly owned resources. |
+| `cgroupspy.managers` | `LibvirtManager`, `SystemdManager` | Plan and explicitly apply supported runtime-only changes via the manager. |
 | `cgroupspy.exporters` | `PrometheusCollector`, `OpenTelemetryExporter`, `main` | Optional integrations and standalone exporter. |
 | `cgroupspy.cli` | `main`; `python -m cgroupspy` | Read-only operator commands. |
 
@@ -23,13 +24,18 @@ Imports for optional functionality should be done at point of use. Core runtime 
 
 ## VM inventory
 
-`VMTree.discover(root_path=None, version=None, resolver=None, libvirt_lookup=False)` is a context manager. `version` is `1` or `2`; omitted selection prefers v2. `.vms` is iterable of VM records. `.refresh()` rescans and invalidates old records; `.close()` closes owned resources. `.get_vm_nodes(name)` returns all matching exact names/raw paths. `.get_vm_node(name)` returns a unique record or `None`; ambiguity raises `ValueError` (including subclasses). Records expose `version` (integer), `name`, exact `raw_path`, `uuid` (text or `None`), `node` (native v1 `NodeVM` or v2 `V2Node`), `vcpus_by_id`, `iothreads_by_id`, and `emulator` (native node or `None`). `.is_stale()` reports replaced/removed native directories. `.snapshot(**kwargs)`, `.diagnose(interval=None)`, `.watch(**kwargs)` are convenience methods.
+`VMTree.discover(root_path=None, version=None, **kwargs)` returns a refreshed
+inventory usable as a context manager. Its keyword arguments include
+`resolver`, `controller_map`, `libvirt_lookup` and `v1_subtree`. Use an exact
+relative `v1_subtree` on v1 or a visible `root_path` on v2. See
+[VM inventory](vm-inventory.md) for the scope and permission rules.
+`version` is `1` or `2`; omitted selection prefers v2. `.vms` is iterable of VM records. `.refresh()` rescans and invalidates old records; `.close()` closes owned resources. `.get_vm_nodes(name)` returns all exact matches by name, raw path or resolved UUID. `.get_vm_node(name)` returns a unique record or `None`; ambiguity raises `ValueError` (including subclasses). Records expose `version` (integer), `name`, exact `raw_path`, `uuid` (text or `None`), `node` (native v1 `NodeVM` or v2 `V2Node`), `vcpus_by_id`, `iothreads_by_id`, and `emulator` (native node or `None`). `.is_stale()` reports replaced/removed native directories. `.snapshot(**kwargs)`, `.diagnose(interval=None)`, `.watch(**kwargs)` are convenience methods.
 
 The legacy `cgroupspy.trees.VMTree` remains distinct: its `.vms` is dictionary-shaped and historic non-strict lookup behavior is retained; additive plural and strict lookup are documented in [compatibility](compatibility.md).
 
 ## Snapshots and units
 
-`metrics.snapshot(vm, fields=None)` accepts a VM record with `.version`, `.name`, and `.node`; optional fields are a subset of `cpu`, `memory`, `pressure`, `io`, `vcpus`. Empty selection still returns identity/timestamp. Unknown fields raise `ValueError`; stale or changed cgroup identity raises `RuntimeError`. `Snapshot.to_dict()` returns JSON-safe primitives. `Snapshot.delta(before)` takes another Snapshot or its dictionary and yields `interval_seconds`, `generation_stable`, `counter_deltas`, `rates`, `cpu_cores`, `cpu_percent`, `throttled_periods_pct`, `oom_kills`, `memory_current_bytes`, `memory_max_bytes`, memory delta, per-device and aggregate I/O rates, vCPU rates, and PSI stall deltas. `metrics.capabilities(vm)` reports per-interface `available`, `unavailable`, `denied`, `unsupported`, `invalid`, `error`, or proven `unlimited` states without changing legacy snapshot statuses. Detailed fields and v1/v2 differences are in [metrics](metrics.md).
+`metrics.snapshot(vm, fields=None)` accepts a VM record with `.version`, `.name`, and `.node`; optional fields are a subset of `cpu`, `memory`, `pressure`, `io`, `vcpus`. Empty selection still returns identity/timestamp. Unknown fields raise `ValueError`; stale or changed cgroup identity raises `RuntimeError`. `Snapshot.to_dict()` returns JSON-safe primitives. `Snapshot.delta(before)` takes another Snapshot or its dictionary and yields `interval_seconds`, `generation_stable`, `counter_deltas`, `rates`, `cpu_cores`, `cpu_percent`, `throttled_periods_pct`, `oom_kills`, `memory_current_bytes`, `memory_max_bytes`, memory delta, per-device and aggregate I/O rates, vCPU rates, per-index `vcpu_throttled_periods_pct`, and PSI stall deltas. `metrics.capabilities(vm)` reports per-interface `available`, `unavailable`, `denied`, `unsupported`, `invalid`, `error`, or proven `unlimited` states without changing legacy snapshot statuses. Detailed fields and v1/v2 differences are in [metrics](metrics.md).
 
 Units are explicit: CPU use is normalized to CPU-seconds divided by elapsed wall-seconds (`cpu_cores`); throttled periods are percent; memory is bytes; I/O rates are bytes/second and operations/second; PSI `total` is microseconds; per-sample native CPU counters retain their documented source unit. v1 CPU accounting commonly reports nanoseconds; v2 reports microseconds. Do not compare raw values without their unit.
 

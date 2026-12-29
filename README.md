@@ -1,50 +1,78 @@
 cgroupspy
 =========
 
-Python library for managing cgroups
+cgroupspy is a Python library and command-line toolkit for Linux control
+groups. On a VM host, use it to identify guests, measure resource usage and
+distinguish CPU throttling from pressure without changing the running VMs.
 
-The library provides a pythonic way to manage and represent cgroups. It provides interfaces that convert
-python objects to cgroups compatible strings and vise versa.
-
-The 0.3 series adds explicit cgroup v2 access and namespace-aware mount
-discovery while retaining the v1 `Tree`, `GroupedTree` and `VMTree` APIs,
-controller names, byte paths and default subgroup creation behavior. Version
-0.3.1 improves descriptor cleanup. The runtime contract remains Python 2.7
-and Python 3.6 or newer. Linux is required for actual cgroup access.
-
-Use `cgroupspy.trees` for v1 hierarchies and `cgroupspy.v2.V2Tree` for a
-unified v2 hierarchy. Their resource units and controller semantics differ.
+Version 1.0.0 adds read-only VM inventory, metrics, diagnostics and optional
+monitoring integrations for cgroup v1 and v2. It retains the legacy v1
+`Tree`, `GroupedTree` and `VMTree` APIs. The dependency-free core supports
+Python 2.7 and Python 3.6 or newer. Use a supported Python version for new
+deployments. Real cgroup access requires Linux.
 
 Installation
 ------------
 
-Use a fresh virtual environment and choose **one** of these methods. Both
-install cgroupspy 0.3.1.
+Choose one method in a fresh virtual environment. Check the version listed on
+[PyPI](https://pypi.org/project/cgroupspy/) or in the
+[GitHub releases](https://github.com/cloudsigma/cgroupspy/releases) before
+downloading. The previous [0.3.1 release](https://pypi.org/project/cgroupspy/0.3.1/)
+does not include the new VM inventory or CLI.
 
-**[PyPI](https://pypi.org/project/cgroupspy/0.3.1/)** (recommended):
-
-```sh
-python -m pip install 'cgroupspy==0.3.1'
-```
-
-**[GitHub release](https://github.com/cloudsigma/cgroupspy/releases/tag/v0.3.1)**
-(direct wheel download with SHA-256 verification):
+**PyPI**, once 1.0.0 is listed:
 
 ```sh
-python -m pip install 'https://github.com/cloudsigma/cgroupspy/releases/download/v0.3.1/cgroupspy-0.3.1-py2.py3-none-any.whl#sha256=644ba8f888dfe41076a2d5d61477dae794af37812661a088d48d36b50a13aadf'
+python -m pip install 'cgroupspy==1.0.0'
 ```
 
-Verify the installation:
+**GitHub release**, once available: download the wheel or source archive
+and `SHA256SUMS` from the same release. Compare the SHA-256 of your download
+with the matching line in `SHA256SUMS` before installing it:
+
+```sh
+python -m pip install ./cgroupspy-1.0.0-py2.py3-none-any.whl
+# Or, to build from the verified source archive instead:
+# python -m pip install ./cgroupspy-1.0.0.tar.gz
+```
+
+**Source checkout:** run `python -m pip install .` from the root of the
+reviewed 1.0.0 checkout. For any method, verify the installation from outside
+the checkout so that Python imports the installed package:
 
 ```sh
 python -m pip check
-python -c 'import cgroupspy; print(cgroupspy.__version__)'  # 0.3.1
+python -c 'import cgroupspy; print(cgroupspy.__version__)'  # 1.0.0
+python -m cgroupspy --help
 ```
 
-For a manual install, download the wheel or source archive from the GitHub
-release and compare its SHA-256 with the matching entry in `SHA256SUMS`.
-To build from the downloaded source archive, run
-`python -m pip install ./cgroupspy-0.3.1.tar.gz`.
+Inspect one VM on cgroup v1
+---------------------------
+
+Pass the exact path relative to the controller mounts to avoid scanning
+unrelated slices. Replace the example with the raw directory spelling on your
+host, preserving the literal backslashes. Use a trusted domain mapping to
+confirm the identity; a name alone is not a UUID.
+
+```python
+import time
+from cgroupspy.vm import VMTree
+
+scope = r'machine.slice/machine-qemu\x2d42\x2dweb.scope'
+with VMTree(version=1, v1_subtree=scope) as inventory:
+    vm = inventory.get_vm_node('/' + scope)
+    if vm is not None:
+        before = vm.snapshot(fields=('cpu', 'vcpus'))
+        time.sleep(1)
+        delta = vm.snapshot(fields=('cpu', 'vcpus')).delta(before)
+        print(delta['cpu_cores'])
+        print(delta['vcpu_throttled_periods_pct'])
+```
+
+A vCPU can be throttled while the VM parent is not. Do not add their
+percentages or treat `None` as zero. For cgroup v2, select a visible mount
+or subtree with `root_path` and `version=2` instead of `v1_subtree`.
+See the [VM inventory guide](docs/vm-inventory.md) for lookup and refresh.
 
 Read a cgroup v2 subtree
 -----------------------
@@ -67,11 +95,11 @@ subtree and both `writable=True` and `delegated=True`. The delegation flag is a
 caller assertion, not proof of ownership or a privilege grant. Construction
 does not create groups, enable controllers, or move processes.
 
-The pinned 0.3.1 install above describes the published artifact only. This
-source tree also contains additive, unreleased VM inventory, metrics,
-diagnostics, event, topology, units, exporter, and policy APIs; do not assume
-they are included in the 0.3.1 wheel. See the [documentation home](docs/index.md)
-and [migration notes](docs/migration.md). No release or publication is claimed.
+For multi-guest diagnostics, use `python -m cgroupspy contention --samples 4 --json`
+to compare three shared time intervals. Findings describe observed overlap,
+not proof that one guest caused another guest's slowdown. Inventory and the
+CLI do not apply resource changes. Review [policies](docs/policies.md) before
+using any explicit manager or delegated write API.
 
 Documentation:
 
@@ -89,8 +117,9 @@ Documentation:
 * [Changelog](CHANGELOG.md)
 
 The examples below describe the existing v1 API. Available controllers, VM
-names, and displayed values depend on the host. Turlo's private GitLab source
-was unavailable during this update; compatibility with Turlo is not certified.
+names, and displayed values depend on the host. Some legacy examples **write**
+to cgroups. Use `read_only=True` for monitoring and do not run write examples
+on managed groups.
 
 
 Trees

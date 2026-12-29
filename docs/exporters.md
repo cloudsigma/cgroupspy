@@ -1,6 +1,8 @@
 # Optional monitoring exporters
 
-`cgroupspy.exporters` is an additive, read-only integration in this development source tree. It is not part of the published PyPI 0.3.1 baseline. The core package has no exporter dependency and imports Prometheus and OpenTelemetry lazily. See [release availability](index.md#published-package-versus-this-source-tree).
+`cgroupspy.exporters` provides optional, read-only integrations. The core
+package has no exporter dependency and imports Prometheus and OpenTelemetry
+lazily. See the [installation guide](installation.md) for optional extras.
 
 ## Prometheus
 

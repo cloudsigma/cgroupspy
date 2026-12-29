@@ -50,6 +50,8 @@ setup(
     url='https://github.com/cloudsigma/cgroupspy',
     keywords=[
         'cgroups',
+        'linux',
+        'virtual-machines',
     ],
     classifiers=[
         'Programming Language :: Python :: 2.7',
@@ -65,13 +67,13 @@ setup(
         'Programming Language :: Python :: 3.14',
         'Programming Language :: Python :: 3.15',
         'Operating System :: POSIX :: Linux',
-        "Development Status :: 4 - Beta",
+        "Development Status :: 5 - Production/Stable",
         "Intended Audience :: System Administrators",
         "Intended Audience :: Developers",
         "License :: OSI Approved :: BSD License"
     ],
     license='New BSD',
-    description="Python library for managing cgroups",
+    description="Read-only VM-aware Linux cgroup inventory and resource observations, with explicit control APIs",
     long_description=long_description,
     long_description_content_type='text/markdown',
     python_requires=">=2.7, !=3.0.*, !=3.1.*, !=3.2.*, !=3.3.*, !=3.4.*, !=3.5.*",

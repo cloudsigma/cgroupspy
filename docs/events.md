@@ -1,6 +1,6 @@
 # Event monitoring
 
-The watcher API in this development checkout is additive and read-only; it is not part of the published PyPI 0.3.1 package. Availability depends on kernel event files and permissions.
+The watcher API is additive and read-only by default. Availability depends on kernel event files and permissions.
 
 `cgroupspy.events.watch(vm_or_node, timeout=1.0, psi=None)` returns a context-managed, iterable `Watcher`. It accepts a VM-like object with `.node` and optional `.is_stale()`, or a native `cgroupspy.v2.V2Node`. Import is additive; there is no dependency on `cgroupspy.vm`.
 

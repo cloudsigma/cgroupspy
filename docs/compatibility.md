@@ -1,9 +1,9 @@
 # Compatibility contract
 
-## Development stability and evolution
+## 1.0.0 stability and evolution
 
-This is guidance for the evolving API, not an assertion of released 1.0
-stability. Preserve existing public names and call forms where practical;
+This release establishes the documented compatibility contract. Preserve
+existing public names and call forms where practical;
 prefer additive features with conservative defaults. Changes to signatures,
 return values, units, or read-only versus mutating behavior require explicit
 review and regression coverage. Do not remove or rename aliases as part of
@@ -25,8 +25,8 @@ capability, while Python 2.7 / 3.6+ support constrains annotation syntax.
 Static typing is not kernel/runtime acceptance and this guide does not promise
 cross-kernel parity or production acceptance.
 
-0.3.0 extends the existing v1 API and adds a separate native v2 backend. The
-package metadata continues to accept Python 2.7 and Python 3.6 or newer, with
+The package extends the existing v1 API and provides a separate native v2
+backend. Package metadata accepts Python 2.7 and Python 3.6 or newer, with
 Python 3.0-3.5 excluded. Retaining old interpreter compatibility does not change
 those interpreters' upstream support status. Real cgroup access requires Linux.
 
@@ -61,7 +61,7 @@ those interpreters' upstream support status. Real cgroup access requires Linux.
 | Membership | Existing `tasks` and `procs` properties | Explicit process/thread attachment methods and sets |
 | Tree lifecycle | Cached snapshots plus explicit `refresh()` | Live traversal and explicit descriptor close |
 
-Do not substitute v2 values into existing Turlo/v1 calculations without checking
+Do not substitute v2 values into existing v1 calculations without checking
 units, hierarchy and controller meaning. See the [v2 API](cgroup-v2.md) for
 capabilities and host-dependent file availability.
 
@@ -113,8 +113,8 @@ inputs should correct their requests rather than suppressing the new errors.
 
 ## Consumer validation
 
-Turlo's private GitLab source and deployment were unreachable during this work.
-Turlo compatibility is therefore not certified. Before rollout, test its pinned
+Compatibility with a specific downstream deployment is not implied by the
+package version. Before rollout, test the application’s pinned
 dependency/install route, Python versions, imports, VM naming, returned types,
 units, exception handling, multi-record setters and actual cgroup mount layout.
 Exercise the deployment's libvirt/systemd ownership arrangement and a rollback
