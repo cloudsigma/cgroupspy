@@ -427,12 +427,12 @@ class Watcher(object):
 
 
 def watch_v1(vm, timeout=1.0):
-    """Opt in to bounded read-only sampling of native v1 memory events."""
+    """Opt in to bounded read-only sampling of native v1 memory and freezer events."""
     return Watcher(vm, timeout=timeout, v1_poll=True)
 
 
 def watch(vm_or_node, timeout=1.0, psi=None):
-    """Create a v2 watcher; PSI writes require explicit delegated ownership.
+    """Create a watcher for native v2 events; PSI writes require explicit delegated ownership.
 
     ``timeout`` bounds the fallback polling cadence and every ``poll`` wait.
     """

@@ -458,13 +458,18 @@ def capabilities(vm):
                 name = filename.encode('ascii') if isinstance(root, bytes) else filename
                 with open(os.path.join(root, name), 'rb') as stream:
                     raw = stream.read().decode('ascii')
+        except UnicodeDecodeError:
+            result[key] = 'invalid'
+            continue
         except (IOError, OSError) as exc:
             if exc.errno in (errno.EACCES, errno.EPERM):
                 status = 'denied'
             elif exc.errno in (errno.ENODEV, errno.EOPNOTSUPP):
                 status = 'unsupported'
-            else:
+            elif exc.errno in (errno.ENOENT, errno.ENOTDIR):
                 status = 'unavailable'
+            else:
+                status = 'error'
             result[key] = status
             continue
         try:
@@ -482,6 +487,8 @@ def capabilities(vm):
         elif key == 'cpu_limit' and not unified and value < -1:
             status = 'invalid'
         elif key == 'memory_limit' and not unified and value < -1:
+            status = 'invalid'
+        elif key == 'memory_limit' and unified and value is not None and value < 0:
             status = 'invalid'
         elif key == 'cpu_limit' and ((unified and value[0] is None) or (not unified and value == -1)):
             status = 'unlimited'
