@@ -30,10 +30,10 @@ class ChildThrottleEvidenceTests(TestCase):
             'version': version, 'name': 'guest', 'uuid': None, 'raw_path': '/guest',
             'generation': {'path': '/guest', 'device': 1, 'inode': 2},
             'timestamp_monotonic': stamp, 'availability': {},
-            'counters': {'cpu_usage_seconds': stamp, 'cpu_periods': stamp * 100,
+            'counters': {'cpu_usage_seconds': stamp * .2, 'cpu_periods': stamp * 100,
                          'throttled_periods': 0},
             'cpu': {'entitlement_cores': 1}, 'memory': {},
-            'pressure': {'cpu': {'some': {'total': 0},
+            'pressure': {'cpu': {'some': {'total': (full or 0) * 1000000},
                                  'full': {'total': (full or 0) * 1000000}}},
             'io': {'devices': {}}, 'vcpus': vcpus})
 
@@ -67,20 +67,27 @@ class ChildThrottleEvidenceTests(TestCase):
         self.assertEqual(delta['throttled_periods_pct'], 0.0)
         self.assertEqual(delta['vcpu_throttled_periods_pct'], {'0': None})
 
-    def test_missing_middle_child_stats_preserve_full_interval_throttle(self):
+    def _contention(self, children):
         class VM(object):
             version, name, uuid, raw_path = 2, 'guest', None, '/guest'
             node = type('Node', (object,), {'full_path': '/guest'})()
-            vcpus_by_id, iothreads_by_id = {'0': object()}, {}
-        rows = [self.sample(2, 1, {'0': (10, 100, 5)}, full=0),
-                self.sample(2, 2, {'0': None}, full=1),
-                self.sample(2, 3, {'0': (30, 120, 15)}, full=2)]
-        steps = iter((1, 2))
+            vcpus_by_id, iothreads_by_id = {0: object()}, {}
+
+        rows = [self.sample(2, i + 1, {'0': counters}, full=i * .2)
+                for i, counters in enumerate(children)]
         topology = Topology('/not-present')
         with mock.patch('cgroupspy.diagnostics.snapshot', side_effect=rows), \
                 mock.patch('cgroupspy.diagnostics.Topology.discover', return_value=topology), \
-                mock.patch('cgroupspy.diagnostics.time.sleep', side_effect=lambda _: next(steps)):
-            result = analyse_contention([VM()], 1, 3)
+                mock.patch('cgroupspy.diagnostics.time.sleep'):
+            return analyse_contention([VM()], 1, 3)
+
+    def test_zero_throttled_periods_allow_starvation_signal(self):
+        result = self._contention([(10, 100, 5), (20, 110, 5), (30, 120, 5)])
+        self.assertIn('sustained_cpu_starvation_risk',
+                      [item['code'] for item in result['findings']])
+
+    def test_missing_middle_child_stats_preserve_full_interval_throttle(self):
+        result = self._contention([(10, 100, 5), None, (30, 120, 15)])
         report = result['reports'][0]
         self.assertEqual(report['delta']['vcpu_throttled_periods_pct'], {'0': 50.0})
         codes = [finding['code'] for finding in result['findings']]

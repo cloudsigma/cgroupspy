@@ -26,13 +26,13 @@ baseline or counter; missing values are not zeros. This is host block-device
 accounting, not necessarily the guest's logical disk throughput. `vcpu_rates`
 uses the vCPU's own directory generation and never includes I/O threads.
 `vcpu_throttled_periods_pct` maps each vCPU index to its own interval percentage,
-or null for an invalid baseline, reset, replacement or no elapsed periods. Removed child indices remain in the delta map with null evidence, while
-`vcpu_rates` continues to describe current indices only.
-Valid positive percentages produce a separate `vcpu_throttling` finding and
-rule out the
-starvation-without-throttling signal for that window. Missing/invalid child
-evidence suppresses starvation but is not converted to zero. Do not sum these
-percentages or add them to the parent figure.
+or null for an invalid baseline, reset, replacement, no elapsed periods, or
+more throttles than elapsed periods. Removed child indices remain in this map
+with null evidence; `vcpu_rates` still describes current indices only.
+Positive percentages produce a separate `vcpu_throttling` finding. When vCPUs
+are present, a starvation finding requires measured zero throttling for every
+child in every window. Unknown is not zero. Do not sum child percentages or
+add them to the parent figure.
 
 A grouped v1 record retains the identities of all backing controller directories.
 A native v2 sample reuses one anchored directory for the aggregate file reads.
