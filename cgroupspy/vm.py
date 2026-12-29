@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from . import discovery
 from .nodes import NodeVM
 from .trees import VMTree as LegacyVMTree
-from .utils import to_bytes, to_text
+from .utils import to_bytes, to_text, validate_child_name
 from .v2 import V2Tree
 
 _SCOPE = re.compile(r'^machine-qemu(?:\\x2d|-)([0-9]+)(?:\\x2d|-)(.+)\.scope\Z')
@@ -174,7 +174,14 @@ class VM(object):
 class VMTree(object):
     """Discover one namespace-visible hierarchy. Never creates or modifies groups."""
     def __init__(self, root_path=None, version=None, resolver=None,
-                 controller_map=None, libvirt_lookup=False):
+                 controller_map=None, libvirt_lookup=False, v1_subtree=None):
+        if v1_subtree is not None:
+            v1_subtree = to_bytes(v1_subtree)
+            if v1_subtree.strip() != v1_subtree:
+                raise ValueError('Expected a relative v1 subtree without surrounding whitespace')
+            for component in v1_subtree.split(b'/'):
+                validate_child_name(component)
+        self.v1_subtree = v1_subtree
         self.root_path = root_path
         self.version = version
         self.resolver = resolver
@@ -236,8 +243,11 @@ class VMTree(object):
         if version is None:
             version = 2 if os.path.exists(os.path.join(root, 'cgroup.controllers')) else 1
         if version == 2:
+            if self.v1_subtree is not None:
+                raise ValueError('v1_subtree requires a v1 hierarchy')
             return V2Tree(root), version
         return LegacyVMTree(root_path=root, groups=groups, read_only=True, create_missing=False,
+                            sub_groups=[self.v1_subtree] if self.v1_subtree is not None else None,
                             controller_map=mapping), version
 
     def refresh(self):

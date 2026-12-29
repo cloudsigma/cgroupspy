@@ -125,9 +125,16 @@ class BaseTree(object):
                 node = next((child for child in current.children if child.name == component), None)
                 if node is None:
                     fp = os.path.join(current.full_path, component)
-                    if os.path.islink(fp):
+                    # isdir() would silently treat access failures as missing.
+                    try:
+                        mode = os.lstat(fp).st_mode
+                    except OSError as error:
+                        if error.errno not in (errno.ENOENT, errno.ENOTDIR):
+                            raise
+                        mode = 0
+                    if stat.S_ISLNK(mode):
                         raise OSError(errno.ELOOP, 'Refusing to follow a subgroup symlink', fp)
-                    if os.path.isdir(fp):
+                    if stat.S_ISDIR(mode):
                         node = Node(name=component, parent=current)
                         current.children.append(node)
                     elif self.create_missing:

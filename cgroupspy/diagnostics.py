@@ -22,6 +22,11 @@ def _interval(value):
     return value
 
 
+def _throttled_vcpus(delta):
+    return dict((idx, pct) for idx, pct in delta.get('vcpu_throttled_periods_pct', {}).items()
+                if pct is not None and pct > 0)
+
+
 class DiagnosticReport(object):
     def __init__(self, vm, before, after, delta):
         self.name = vm.name
@@ -47,6 +52,10 @@ class DiagnosticReport(object):
         if throttle is not None and throttle > 0:
             add('cpu_throttling', 'warning' if throttle >= 10 else 'info', 'Some CPU periods were throttled.',
                 {'throttled_periods_pct': throttle, 'entitlement_cores': entitlement})
+        children = _throttled_vcpus(d)
+        if children:
+            add('vcpu_throttling', 'warning' if max(children.values()) >= 10 else 'info',
+                'Individual vCPU groups were throttled.', {'throttled_periods_pct': children})
         mem = a.get('memory', {})
         current, maximum = mem.get('current_bytes'), mem.get('max_bytes')
         if current is not None:
@@ -189,7 +198,8 @@ def _window_starvation(delta):
     throttled = delta.get('counter_deltas', {}).get('throttled_periods')
     if (delta.get('generation_stable') is not True or delta.get('capacity_stable') is not True or
             elapsed is None or elapsed <= 0 or stalls is None or demand is None or
-            capacity is None or capacity <= 0 or periods is None or periods <= 0 or throttled != 0):
+            capacity is None or capacity <= 0 or periods is None or periods <= 0 or throttled != 0
+            or _throttled_vcpus(delta)):
         return None
     ratio = float(stalls) / (elapsed * 1000000.0)
     return ratio >= .10 and demand < capacity * .90
@@ -290,7 +300,8 @@ def analyse_contention(vms, interval=0.25, samples=1):
                                  if r[key] is not None), key=lambda row: -row['value'])
     topology = Topology.discover()
     placement = topology.check_all(live)
-    throttled = [r.name for r in reports if (r.delta.get('throttled_periods_pct') or 0) > 0]
+    throttled = [r.name for r in reports if (r.delta.get('throttled_periods_pct') or 0) > 0
+                 or _throttled_vcpus(r.delta)]
     findings = [finding]
     findings.extend(placement)
     sustained_rows = []

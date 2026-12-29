@@ -9,6 +9,9 @@ Every sample contains `version`, `name`, `generation`, `timestamp_monotonic`, `a
 * `pressure`: `cpu`, `memory`, `io` map to PSI `some`/`full` rows with avg10/60/300 and total. Missing files map to null.
 * `io.devices`: device-id keys map to `rbytes`, `wbytes`, `rios`, `wios`. v1 reads only Read/Write operation rows from `blkio.throttle.io_service_bytes` and `.io_serviced`, ignoring Sync/Total. Delta provides per-device `io_devices` rates: `read_bytes_per_sec`, `write_bytes_per_sec`, `read_iops`, `write_iops`; devices newly appearing or disappearing are marked `new_or_removed`, and decreasing counters are null/reset rather than negative. Sum the device rates for aggregate rates.
 * `vcpus`: keyed by available `vcpus_by_id` entries; each entry reports raw usage, unit, availability, and normalized `usage_seconds`. v1 reads `cpuacct.usage`; v2 reads per-vCPU node `cpu.stat` `usage_usec`. I/O threads are not relabeled as vCPUs.
+  Each entry also reports its own `quota_us`, `period_us`, `entitlement_cores`,
+  `entitlement_status`, `periods` and `throttled_periods`. A parent with unlimited
+  quota can still have limited vCPU children.
 
 `availability` values are `available`, `unavailable` (absent/unsupported), `denied` (permission), `unlimited`, or `error` (malformed/other read failure). Delta returns `interval_seconds`, `generation_stable`, `counter_deltas`, `rates`, `io_devices`, `vcpu_rates`, `memory_current_delta_bytes`, and `pressure_stall_deltas_usec` (PSI `total` deltas for `some`/`full`). A changed/unknown generation, counter reset, invalid clock interval, or missing baseline produces null rates. The sampler does not walk descendants, so aggregate values are not double-counted.
 
@@ -22,6 +25,11 @@ the change in total periods), `throttled_usec`, `oom_kills`, and aggregate
 baseline or counter; missing values are not zeros. This is host block-device
 accounting, not necessarily the guest's logical disk throughput. `vcpu_rates`
 uses the vCPU's own directory generation and never includes I/O threads.
+`vcpu_throttled_periods_pct` maps each vCPU index to its own interval percentage,
+or null for an invalid baseline, reset, replacement or no elapsed periods.
+Positive values produce a separate `vcpu_throttling` finding and rule out
+the starvation-without-throttling signal for that window. Do not sum these
+percentages or add them to the parent figure.
 
 A grouped v1 record retains the identities of all backing controller directories.
 A native v2 sample reuses one anchored directory for the aggregate file reads.
