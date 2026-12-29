@@ -182,6 +182,17 @@ def analyse_contention(vms, interval=0.25, samples=1):
         except (IOError, OSError, RuntimeError, ValueError):
             continue
     initial = dict((id(vm), old) for vm, old in zip(live, before))
+    def capacity_signature(vm, sample):
+        cpu = sample.to_dict().get('cpu', {})
+        quota = cpu.get('entitlement_cores')
+        if quota is not None:
+            return ('quota', quota)
+        masks = Topology._native_masks(getattr(vm, 'node', None))
+        pinned = Topology._mask(masks.get('effective_cpus'))
+        if pinned is None:
+            pinned = Topology._mask(masks.get('requested_cpus'))
+        return ('mask', tuple(sorted(pinned))) if pinned else None
+    capacities = dict((id(vm), [capacity_signature(vm, old)]) for vm, old in zip(live, before))
     reports = []
     histories = dict((id(vm), []) for vm in live)
     old_samples = before
@@ -193,15 +204,14 @@ def analyse_contention(vms, interval=0.25, samples=1):
         for vm, old in zip(live, old_samples):
             try:
                 new = snapshot(vm)
+                capacities[id(vm)].append(capacity_signature(vm, new))
                 delta = new.delta(old)
                 if new.to_dict().get('generation') != initial[id(vm)].to_dict().get('generation'):
                     delta['generation_stable'] = False
-                delta['cpu_entitlement_cores'] = new.to_dict().get('cpu', {}).get('entitlement_cores')
-                masks = Topology._native_masks(getattr(vm, 'node', None))
-                pinned = Topology._mask(masks.get('effective_cpus'))
-                if pinned is None:
-                    pinned = Topology._mask(masks.get('requested_cpus'))
-                delta['cpu_pinned_capacity_cores'] = float(len(pinned)) if pinned else None
+                signature = capacities[id(vm)][-1]
+                delta['cpu_entitlement_cores'] = signature[1] if signature and signature[0] == 'quota' else None
+                delta['cpu_pinned_capacity_cores'] = float(len(signature[1])) if signature and signature[0] == 'mask' else None
+                delta['capacity_stable'] = (signature is not None and signature == capacities[id(vm)][-2])
                 histories[id(vm)].append(delta)
                 next_live.append(vm); next_samples.append(new)
             except (IOError, OSError, RuntimeError, ValueError):
@@ -257,7 +267,10 @@ def analyse_contention(vms, interval=0.25, samples=1):
             cpu_pressure = [d.get('pressure_stall_deltas_usec', {}).get('cpu', {}).get('some') for d in windows]
             cpu_use = [d.get('cpu_cores') for d in windows]
             entitlements = [d.get('cpu_entitlement_cores') or d.get('cpu_pinned_capacity_cores') for d in windows]
-            valid = (len(windows) == rounds and all(d.get('generation_stable') is True for d in windows)
+            capacity_history = capacities.get(id(vm), [])
+            valid = (len(windows) == rounds and len(capacity_history) == rounds + 1
+                     and all(item is not None and item == capacity_history[0] for item in capacity_history)
+                     and all(d.get('generation_stable') is True for d in windows)
                      and bool(entitlements) and entitlements[0] is not None
                      and all(value == entitlements[0] for value in entitlements)
                      and report.delta.get('generation_stable') is True)

@@ -24,7 +24,8 @@ class VMTree:
     root_path: Optional[str]
     version: Optional[int]
     tree: Optional[Any]
-    vms: tuple[VM, ...]
+    @property
+    def vms(self) -> tuple[VM, ...]: ...
     def __init__(self, root_path: Optional[str] = ..., version: Optional[int] = ..., resolver: Optional[Callable[..., Optional[str]]] = ..., controller_map: Optional[object] = ..., libvirt_lookup: bool = ...) -> None: ...
     @classmethod
     def discover(cls, root_path: Optional[str] = ..., version: Optional[int] = ..., **kwargs: Any) -> 'VMTree': ...

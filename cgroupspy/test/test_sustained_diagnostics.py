@@ -93,7 +93,23 @@ class SustainedDiagnosticsTests(TestCase):
             result = analyse_contention([vm], 1, 3)
         self.assertEqual(result['sustained'][0]['status'], 'unknown')
 
+    def test_quota_change_before_first_window_does_not_qualify(self):
+        vm = self.vm()
+        data = []
+        for t, quota, usage, stall in ((1, 2, 0, 0), (2, 1, .9, .5), (3, 1, 1.8, 1.0)):
+            data.append(Snapshot({'version': 2, 'name': 'guest', 'uuid': None, 'raw_path': vm.raw_path,
+                'generation': {'path': vm.raw_path, 'device': 1, 'inode': 2}, 'timestamp_monotonic': t,
+                'availability': {}, 'counters': {'cpu_usage_seconds': usage},
+                'cpu': {'entitlement_cores': quota}, 'memory': {},
+                'pressure': {'cpu': {'some': {'total': stall * 1000000}}}, 'io': {'devices': {}}, 'vcpus': {}}))
+        with mock.patch('cgroupspy.diagnostics.snapshot', side_effect=data), mock.patch('cgroupspy.diagnostics.time.sleep'):
+            result = analyse_contention([vm], 1, 3)
+        self.assertNotEqual(result['sustained'][0]['status'], 'sustained_pressure_and_demand_observed')
+
     def test_cli_flag_is_limited_to_contention(self):
         out, err = io.StringIO(), io.StringIO()
         self.assertEqual(cli.main(['inspect', '--vm', 'guest', '--samples', '3'], out, err), 2)
+        self.assertIn('--samples is only valid', err.getvalue())
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(cli.main(['list', '--samples', '1'], out, err), 2)
         self.assertIn('--samples is only valid', err.getvalue())
