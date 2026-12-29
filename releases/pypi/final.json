@@ -1,0 +1,25 @@
+{
+  "assets": {
+    "SHA256SUMS": {
+      "id": 966038136,
+      "sha256": "e77b8c85bf9f3abcb3f6029e4d343ff1b9e9637a0f3f3aac107ed3da3e76c853",
+      "size": 192
+    },
+    "cgroupspy-1.0.0-py2.py3-none-any.whl": {
+      "id": 966038116,
+      "sha256": "84416f81218b12c7a227e495e787268be67358185781d18a341ce89ce19f2297",
+      "size": 91972
+    },
+    "cgroupspy-1.0.0.tar.gz": {
+      "id": 966038118,
+      "sha256": "abd817ed0fd5a1f9b370a4b86d0c25f148bfaab44109f47ada14079ae6e3c330",
+      "size": 171128
+    }
+  },
+  "ci_run_id": 52548575340,
+  "commit": "2f3790075fee95192cd53e3e563ea3ea87ad3b2e",
+  "release_id": 502640710,
+  "schema": 1,
+  "tag_object": "bff401a6d6dd99c2de518e3a561b1127deaadf20",
+  "version": "1.0.0"
+}
