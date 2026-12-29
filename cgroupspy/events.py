@@ -44,15 +44,32 @@ class Event(object):
 
 class Watcher(object):
     """Context-managed, iterable watcher. ``poll`` returns one event or None."""
-    def __init__(self, vm_or_node, timeout=1.0, psi=None):
+    def __init__(self, vm_or_node, timeout=1.0, psi=None, v1_poll=False):
         if (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or
                 math.isnan(timeout) or math.isinf(timeout) or timeout < 0):
             raise ValueError('timeout must be a non-negative number')
         node = getattr(vm_or_node, 'node', vm_or_node)
         if getattr(vm_or_node, 'is_stale', lambda: False)():
             raise ValueError('Cannot watch a stale VM')
-        if not isinstance(node, v2.V2Node):
-            raise NotImplementedError('events currently support native cgroup v2 nodes only')
+        self._v1 = bool(getattr(vm_or_node, 'version', None) == 1 and v1_poll)
+        if v1_poll and not self._v1:
+            raise ValueError('v1_poll requires a version 1 VM record')
+        if not isinstance(node, v2.V2Node) and not self._v1:
+            raise NotImplementedError('events currently support native cgroup v2; v1 requires explicit opt-in')
+        if self._v1:
+            if psi:
+                raise ValueError('PSI triggers are not supported for v1')
+            if timeout <= 0:
+                raise ValueError('v1 polling timeout must be positive')
+            self.node = node
+            self._vm = vm_or_node
+            self.interval = min(max(float(timeout), 0.01), 60.0)
+            self._closed, self._dirfd, self._fds = False, None, {}
+            self._poller, self._psi, self._psi_by_fd = None, None, {}
+            self._generation = metrics._identity(node)
+            self._last = self._read_v1_state()
+            self._pending, self._removed_reported = [], False
+            return
         self.node = node
         self.interval = max(float(timeout), 0.01)
         self._closed = False
@@ -76,6 +93,52 @@ class Watcher(object):
         except BaseException:
             self.close()
             raise
+
+    def _read_v1_state(self):
+        state = {}
+        views = getattr(self.node, 'controllers', {})
+        view = views.get(b'memory', views.get('memory'))
+        native = getattr(view, 'node', view)
+        if native is None:
+            return state
+        views = getattr(self.node, 'controllers', {})
+        candidates = [('memory', 'memory.failcnt'), ('memory', 'memory.oom_control'),
+                      ('freezer', 'freezer.state')]
+        for controller, filename in candidates:
+            view = views.get(controller.encode('ascii'), views.get(controller))
+            native = getattr(view, 'node', view)
+            if native is None:
+                continue
+            try:
+                root = native.full_path
+                name = filename.encode('ascii') if isinstance(root, bytes) else filename
+                with open(os.path.join(root, name), 'rb') as stream:
+                    raw = stream.read().decode('ascii')
+            except (IOError, OSError):
+                continue
+            if filename == 'freezer.state':
+                value = raw.strip().lower()
+                if value in ('frozen', 'thawed'):
+                    state[filename] = 1 if value == 'frozen' else 0
+                continue
+            if filename.endswith('.failcnt'):
+                try:
+                    count = int(raw.strip())
+                    if count >= 0:
+                        state[filename] = count
+                except (ValueError, TypeError):
+                    pass
+                continue
+            for row in raw.splitlines():
+                parts = row.split()
+                if len(parts) == 2 and parts[0] in ('under_oom', 'oom_kill'):
+                    try:
+                        count = int(parts[1])
+                        if count >= 0:
+                            state['memory.' + parts[0]] = count
+                    except ValueError:
+                        pass
+        return state
 
     def _open_file(self, name, flags=os.O_RDONLY):
         # V2Node's own descriptor helper preserves its anchored path semantics.
@@ -218,6 +281,47 @@ class Watcher(object):
                 math.isnan(timeout) or math.isinf(timeout) or timeout < 0):
             raise ValueError('timeout must be a non-negative number')
         timeout = min(float(timeout), self.interval)
+        if self._v1:
+            if timeout:
+                time.sleep(timeout)
+            try:
+                stale = (getattr(self._vm, 'is_stale', lambda: False)() or
+                         metrics._identity(self.node) != self._generation)
+            except (IOError, OSError, ValueError):
+                stale = True
+            if stale:
+                event = _event('removed', {'generation': self._generation})
+                self.close()
+                return event
+            current = self._read_v1_state()
+            try:
+                stale = (metrics._identity(self.node) != self._generation or
+                         getattr(self._vm, 'is_stale', lambda: False)())
+            except (IOError, OSError, ValueError):
+                stale = True
+            if stale:
+                event = _event('removed', {'generation': self._generation})
+                self.close()
+                return event
+            changes = {}
+            for key, value in current.items():
+                previous = self._last.get(key)
+                if previous != value:
+                    changes[key] = {'previous': previous, 'value': value,
+                                    'reset': (previous is not None and value < previous
+                                              and key not in ('memory.under_oom', 'freezer.state'))}
+            for key, previous in self._last.items():
+                if key not in current:
+                    changes[key] = {'previous': previous, 'value': None,
+                                    'reset': False, 'availability': 'unavailable'}
+            self._last = current
+            freezer = dict((k, v) for k, v in changes.items() if k.startswith('freezer.'))
+            memory = dict((k, v) for k, v in changes.items() if not k.startswith('freezer.'))
+            if freezer:
+                if memory:
+                    self._pending.append(_event('memory', {'changes': memory}))
+                return _event('lifecycle', {'changes': freezer})
+            return _event('memory', {'changes': memory}) if memory else None
         ready = []
         if self._poller is not None and self._fds:
             try:
@@ -321,6 +425,11 @@ class Watcher(object):
 
     def __exit__(self, *args):
         self.close()
+
+
+def watch_v1(vm, timeout=1.0):
+    """Opt in to bounded read-only sampling of native v1 memory events."""
+    return Watcher(vm, timeout=timeout, v1_poll=True)
 
 
 def watch(vm_or_node, timeout=1.0, psi=None):
