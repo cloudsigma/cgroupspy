@@ -23,7 +23,7 @@ Each trigger requires `scope` equal to `some` or `full`, a positive integer `thr
 
 ## Limits
 
-This version supports native cgroup v2 only. v1 trees are rejected with `NotImplementedError`; no v1 counters or units are inferred. Missing optional v2 event files are tolerated, but no lifecycle guarantees can be made if the kernel does not expose `cgroup.events`. Directory inode/device identity detects replacement at the selected path when the parent still resolves it; if a subtree disappears, a `removed` event is emitted once and the watcher releases its descriptors and closes. The watcher does not own or close the caller's tree. It does not freeze, thaw, migrate, or otherwise mutate a workload. PSI trigger registration is an explicit kernel write as described above and requires a separately owned writable delegated v2 subtree; it cannot be done through read-only inventory.
+Native v2 events and explicit opt-in bounded v1 sampling are supported. Default `watch(vm)` rejects v1 with `NotImplementedError`; no v1 counters or units are inferred. Missing optional event files are tolerated, but no lifecycle guarantees can be made without native lifecycle files. Directory inode/device identity detects replacement at the selected path when the parent still resolves it; if a subtree disappears, a `removed` event is emitted once and the watcher releases its descriptors and closes. The watcher does not own or close the caller's tree. It does not freeze, thaw, migrate, or otherwise mutate a workload. PSI trigger registration is an explicit kernel write as described above and requires a separately owned writable delegated v2 subtree; it cannot be done through read-only inventory.
 
 ## Explicit v1 polling
 
@@ -31,7 +31,9 @@ For a VM record from `cgroupspy.vm.VMTree` with `version == 1`, opt in with
 `watch_v1(vm, timeout=1.0)`. This is bounded, pull-based sampling (timeout is
 clamped to 0.01–60 seconds), not a kernel notification mechanism. It samples
 native `memory.failcnt` and recognized `memory.oom_control` fields, plus
-`freezer.state` when a freezer controller is present. The former is a
+`freezer.state` when a freezer controller is present. `THAWED`, `FREEZING`, and
+`FROZEN` are retained as native lifecycle values; a missing or malformed file is
+not reported as thawed. The former is a
 memory-limit failure count, not an OOM kill count; `under_oom` is a current
 state indicator. No v1 PSI or callback notification is synthesized. Missing,
 denied, malformed, and changing/disappeared records are not treated as proof

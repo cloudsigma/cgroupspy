@@ -1,6 +1,6 @@
-"""Read-only cgroup v2 lifecycle and pressure event monitoring.
+"""Read-only cgroup lifecycle and pressure event monitoring.
 
-``watch`` supports native cgroup v2 files only.  Kernel event polling is used
+``watch`` supports native cgroup v2 files and opt-in bounded v1 sampling.  Kernel event polling is used
 where available; a bounded polling interval is always retained as a fallback.
 """
 from __future__ import absolute_import
@@ -97,11 +97,6 @@ class Watcher(object):
     def _read_v1_state(self):
         state = {}
         views = getattr(self.node, 'controllers', {})
-        view = views.get(b'memory', views.get('memory'))
-        native = getattr(view, 'node', view)
-        if native is None:
-            return state
-        views = getattr(self.node, 'controllers', {})
         candidates = [('memory', 'memory.failcnt'), ('memory', 'memory.oom_control'),
                       ('freezer', 'freezer.state')]
         for controller, filename in candidates:
@@ -118,8 +113,10 @@ class Watcher(object):
                 continue
             if filename == 'freezer.state':
                 value = raw.strip().lower()
-                if value in ('frozen', 'thawed'):
-                    state[filename] = 1 if value == 'frozen' else 0
+                if value in ('frozen', 'thawed', 'freezing'):
+                    # Preserve the native transitional state; it is not missing
+                    # and must not be conflated with thawed.
+                    state[filename] = value
                 continue
             if filename.endswith('.failcnt'):
                 try:
@@ -310,8 +307,8 @@ class Watcher(object):
                 previous = self._last.get(key)
                 if previous != value:
                     changes[key] = {'previous': previous, 'value': value,
-                                    'reset': (previous is not None and value < previous
-                                              and key not in ('memory.under_oom', 'freezer.state'))}
+                                    'reset': (key not in ('memory.under_oom', 'freezer.state') and
+                                              previous is not None and value < previous)}
             for key, previous in self._last.items():
                 if key not in current:
                     changes[key] = {'previous': previous, 'value': None,

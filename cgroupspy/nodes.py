@@ -29,7 +29,7 @@ import logging
 import errno
 import os
 
-from .controllers import CpuAcctController, CpuController, CpuSetController, MemoryController, DevicesController, \
+from .controllers import CpuAcctController, CpuController, CpuSetController, MemoryController, FreezerController, DevicesController, \
     BlkIOController, NetClsController, NetPrioController
 from .utils import (walk_tree, walk_up_tree, to_bytes, to_text, validate_child_name,
                     is_safe_controller_alias)
@@ -52,6 +52,7 @@ class Node(object):
 
     CONTROLLERS = {
         b"memory": MemoryController,
+        b"freezer": FreezerController,
         b"cpuset": CpuSetController,
         b"cpu": CpuController,
         b"cpuacct": CpuAcctController,
