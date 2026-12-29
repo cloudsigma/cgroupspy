@@ -86,6 +86,22 @@ class WorkloadSafetyTests(unittest.TestCase):
             _MODULE['cleanup_guest'](guest, 123, '/systemctl')
             stop.assert_not_called()
 
+    def test_cleanup_accepts_reaped_scope_after_exact_pid_exit(self):
+        guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
+                 'qmp': '/private/qmp', 'pid': mock.Mock()}
+        guest['pid'].read_text.return_value = '456\\n'
+        stop = mock.Mock(side_effect=__import__('subprocess').CalledProcessError(5, ['systemctl', 'stop']))
+        patch_state = mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: True,
+                                                   'qmp': mock.Mock(),
+                                                   'wait_for': mock.Mock(side_effect=[
+                                                       _MODULE['QualificationError']('still alive')]),
+                                                   'run_checked': stop})
+        patch_exists = mock.patch.object(_GLOBALS['pathlib'].Path, 'exists', return_value=False)
+        with patch_state:
+            with patch_exists:
+                _MODULE['cleanup_guest'](guest, 123, '/systemctl')
+        stop.assert_called_once()
+
     def test_cleanup_propagates_fallback_error_after_attempt(self):
         guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
                  'qmp': '/private/qmp', 'pid': mock.Mock()}

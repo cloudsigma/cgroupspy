@@ -138,7 +138,15 @@ def cleanup_guest(guest, pid, systemctl):
                  'owned QEMU PID disappearance', 5)
     except (OSError, QualificationError):
         # Only the exact scope proven above may be stopped; never kill sudo/launcher processes.
-        run_checked(['sudo', systemctl, 'stop', guest['unit']], timeout=8)
+        try:
+            run_checked(['sudo', systemctl, 'stop', guest['unit']], timeout=8)
+        except subprocess.CalledProcessError as exc:
+            # systemd may reap an already-exited transient scope between the
+            # ownership proof and this fallback. Treat that race as complete
+            # only after the exact recorded QEMU PID is absent.
+            if exc.returncode != 5 or pathlib.Path('/proc/' + guest['pid'].read_text().strip()).exists():
+                raise
+            return
         wait_for(lambda: not pathlib.Path('/proc/' + guest['pid'].read_text().strip()).exists(),
                  'owned QEMU PID disappearance after scope stop', 5)
 
