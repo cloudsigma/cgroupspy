@@ -184,7 +184,7 @@ class SystemdManager(object):
             desired = _cpu_cores(policy.values['cpu_cores'])
             raw = desired * 1000000
             if raw != int(raw): raise PolicyError('CPU quota must be exact integer microseconds per second')
-            if int(raw) <= 0 or int(raw) > 18446744073709551615:
+            if int(raw) <= 0 or int(raw) >= 18446744073709551615:
                 raise PolicyError('CPU quota is outside systemd unsigned 64-bit range')
             current['cpu_cores'] = int(props['CPUQuotaPerSecUSec'])
             operations.append(('cpu_cores', int(raw)))
@@ -201,7 +201,7 @@ class SystemdManager(object):
         return int(props[name])
 
     def _manager_apply(self, field, value):
-        if isinstance(value, bool) or not isinstance(value, _INTS) or value <= 0 or value > 18446744073709551615:
+        if isinstance(value, bool) or not isinstance(value, _INTS) or value <= 0 or value >= 18446744073709551615:
             raise PolicyError('Invalid systemd unsigned 64-bit limit')
         name = 'CPUQuotaPerSecUSec' if field == 'cpu_cores' else 'MemoryMax'
         factory = self._uint64_factory

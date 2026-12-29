@@ -82,7 +82,11 @@ def _systemd_check():
                 current = dbus.Interface(bus.get_object('org.freedesktop.systemd1', path),
                                          'org.freedesktop.DBus.Properties').GetAll('org.freedesktop.systemd1.Unit')
                 current_id = ''.join('%02x' % int(n) for n in current.get('InvocationID', []))
-                if current.get('Id') == name and current_id == invocation and current.get('ActiveState') == 'active':
+                if current.get('Id') != name or current_id != invocation:
+                    raise QualificationError('refusing to stop a replacement service')
+                if current.get('ActiveState') not in ('active', 'inactive'):
+                    raise QualificationError('unexpected transient unit state during cleanup')
+                if current.get('ActiveState') == 'active':
                     manager.StopUnit(name, 'replace')
                     def stopped_or_gone():
                         try:
@@ -154,7 +158,9 @@ def run():
 
 
 if __name__ == '__main__':
-    try: run()
+    try:
+        run()
+        print('manager transients cleanup=verified')
     except Exception as exc:
         print('manager qualification FAILED: {0}'.format(exc), file=sys.stderr)
         raise
