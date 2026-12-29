@@ -2,9 +2,11 @@
 import os
 import runpy
 import unittest
+from unittest import mock
 
 
 _MODULE = runpy.run_path(os.path.join(os.path.dirname(__file__), 'workload_qemu.py'))
+_GLOBALS = _MODULE['cleanup_guest'].__globals__
 
 
 class WorkloadSafetyTests(unittest.TestCase):
@@ -49,6 +51,53 @@ class WorkloadSafetyTests(unittest.TestCase):
         self.assertFalse(owned('machine-qemu-124-cgq0123456789.scope', 123))
         self.assertFalse(owned('machine-qemu-123-other.scope', 123))
         self.assertFalse(owned('machine-qemu-123-cgq0123456789.service', 123))
+
+    def test_cleanup_reaches_exact_scope_fallback_after_owned_pid_survives_qmp(self):
+        guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
+                 'qmp': '/private/qmp', 'pid': mock.Mock()}
+        guest['pid'].read_text.return_value = '456\n'
+        stop = mock.Mock()
+        with mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: True,
+                                      'qmp': mock.Mock(),
+                                      'wait_for': mock.Mock(side_effect=[
+                                          _MODULE['QualificationError']('still alive'), None]),
+                                      'run_checked': stop}):
+            _MODULE['cleanup_guest'](guest, 123, '/systemctl')
+            stop.assert_called_once_with(
+                ['sudo', '/systemctl', 'stop', guest['unit']], timeout=8)
+
+    def test_cleanup_refuses_unproven_owner_without_stopping(self):
+        guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
+                 'qmp': '/private/qmp', 'pid': mock.Mock()}
+        stop = mock.Mock()
+        with mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: False,
+                                      'run_checked': stop}):
+            with self.assertRaises(_MODULE['QualificationError']):
+                _MODULE['cleanup_guest'](guest, 123, '/systemctl')
+            stop.assert_not_called()
+
+    def test_cleanup_accepts_exact_previously_proven_guest_after_pid_exit(self):
+        guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
+                 'qmp': '/private/qmp', 'pid': mock.Mock(), 'ownership_proven': True,
+                 'owned_pid': 987654321}
+        stop = mock.Mock()
+        with mock.patch.dict(_GLOBALS, {'run_checked': stop}), \
+                mock.patch.object(_GLOBALS['pathlib'].Path, 'exists', return_value=False):
+            _MODULE['cleanup_guest'](guest, 123, '/systemctl')
+            stop.assert_not_called()
+
+    def test_cleanup_propagates_fallback_error_after_attempt(self):
+        guest = {'unit': 'machine-qemu-123-cgq0123456789.scope', 'name': 'cgq0123456789',
+                 'qmp': '/private/qmp', 'pid': mock.Mock()}
+        guest['pid'].read_text.return_value = '456\n'
+        stop_error = RuntimeError('systemctl stop failed')
+        with mock.patch.dict(_GLOBALS, {'verified_owner': lambda g, p: True,
+                                      'qmp': mock.Mock(),
+                                      'wait_for': mock.Mock(side_effect=[
+                                          _MODULE['QualificationError']('still alive')]),
+                                      'run_checked': mock.Mock(side_effect=stop_error)}):
+            with self.assertRaisesRegex(RuntimeError, 'systemctl stop failed'):
+                _MODULE['cleanup_guest'](guest, 123, '/systemctl')
 
 
 if __name__ == '__main__':

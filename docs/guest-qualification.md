@@ -70,17 +70,22 @@ permissions, credentialless checkout and a 12-minute timeout. The runner has a
 second exact-context and explicit opt-in guard.
 
 `tests/workload_qemu.py` launches two unprivileged TCG guests in uniquely named
-transient systemd scopes. It creates all scratch content under `RUNNER_TEMP` and
-boots a tiny BIOS sector containing an intentional CPU spin loop. It requires
-positive repeated CPU deltas, calls `VMTree` and `analyse_contention` for the
-simultaneously active guests, then performs QMP state transfer over a private
-UNIX socket. Acceptance requires QMP migration completion, a source in
-`postmigrate` with no continued CPU delta, and a visible destination with positive
-CPU delta. It does not establish application-level guest correctness, contention
-causation, cross-host transfer, or production safety.
+transient systemd scopes. Scratch uses a short private path under `/tmp` so QMP and
+migration UNIX socket paths remain below the platform `sockaddr_un` limit. Both
+guests boot the same 1440 KiB floppy image with BIOS floppy boot order; guest code
+writes a marker to port `0xe9` captured by QEMU's debug console before entering
+its CPU spin loop. Repeated shared windows must show positive per-guest CPU deltas
+and `analyse_contention` overlap for both guests. QMP transfers state over a
+private UNIX socket. Acceptance requires migration completion, a source in
+`postmigrate` without continued CPU usage, stable destination snapshots, and
+positive destination CPU usage. It does not establish application-level guest
+correctness, contention causation, cross-host transfer, or production safety.
 
-Cleanup is restricted to PID-bound scope names created by this process and
-rechecks their `machine.slice` cgroup placement before stopping. Ambiguous
-ownership is a hard failure and the uniquely named scratch directory is retained;
-cleanup never broadens to unrelated scopes. Never run this test on a developer or
-self-hosted host. Failures must be investigated, not skipped or converted to pass.
+Each exact generated unit is PID-bound and must resolve to exactly
+`/machine.slice/<unit>`. Before cleanup, the private PID file must identify a live
+PID in that cgroup and QMP `query-name` must match the guest. Cleanup requests QMP
+`quit`, waits for process disappearance, and may stop only that exact scope after
+ownership was proven. It never kills a sudo or launcher process. Startup/exit
+diagnostics are retained with private scratch on failure; ambiguous ownership is
+a hard failure. Never run this test on a developer or self-hosted host. Failures
+must be investigated, not skipped or converted to pass.
