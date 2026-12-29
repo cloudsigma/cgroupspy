@@ -39,11 +39,13 @@ or D-Bus libraries.
 
 Inject an already-open, writable libvirt domain object and the exact trusted
 UUID. The adapter verifies UUID and active domain ID at plan/apply preflight.
-Only `memory_max` is supported, and it is applied with libvirt's
-`Domain.setMemoryFlags(kibibytes, VIR_DOMAIN_AFFECT_LIVE)` and verified via
-`Domain.maxMemory()`. Limits must be exactly representable in KiB. CPU policy
-is deliberately rejected: mapping a total CPU quota onto per-vCPU controls
-would change its meaning. This does not change domain XML or survive restart.
+Only total-domain `cpu_cores` is supported, using libvirt's live scheduler
+parameters `global_quota` and `global_period` (formatdomain support from
+libvirt 1.3.3). The requested total quota is checked for exact representability
+at the domain's current period; the setter sends only `{'global_quota': ...}`
+and period changes invalidate the plan. Per-vCPU quotas are never substituted.
+Memory is rejected because `setMemoryFlags` changes the balloon target, not a
+hard memory maximum. The runtime quota does not change domain XML or survive restart.
 
 ```python
 from cgroupspy.managers import LibvirtManager
@@ -56,14 +58,17 @@ result = plan.apply(ownership_confirmed=True)
 
 ### systemd
 
-Inject systemd's Manager D-Bus object and a Properties D-Bus object capable of
-`GetAll(path, interface)`. The adapter resolves only the named unit using
-`Manager.GetUnit`, requires its exact `Id`, `InvocationID`, and active state,
-and uses `Manager.SetUnitProperties(unit, True, [(name, variant)])`; `True`
-means runtime-only. It supports `cpu_cores` as quota per second via
-`CPUQuotaPerSecUSec`, and `memory_max` via `MemoryMax`. Quotas must map exactly
-to integer microseconds per second. Unsupported fields and unlimited values are
-refused.
+Inject systemd's Manager D-Bus object and a Properties proxy bound to the
+object path returned by `Manager.GetUnit`. The adapter accepts only service or
+scope units, calls `Properties.GetAll(interface)` with one interface argument,
+and requires exact `Id`, active state, and the 16-byte `InvocationID` (accepted
+as bytes/byte-array or canonical hex). It uses
+`Manager.SetUnitProperties(unit, True, [(name, dbus.UInt64(value))])`; `True`
+means runtime-only. A `uint64_factory` injection may be used for tests. It supports `cpu_cores` as quota per second via
+`CPUQuotaPerSecUSec`, and `memory_max` via `MemoryMax` on the unit's Service or
+Scope interface. Quotas must map exactly to integer microseconds per second.
+Unsupported unit kinds, fields, unsigned-range violations, and unlimited
+requests are refused.
 
 ```python
 from cgroupspy.managers import SystemdManager
