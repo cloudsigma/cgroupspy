@@ -113,13 +113,16 @@ def _numa_report(vm, report, topology, identity):
         stat = stat()
     if not isinstance(stat, dict) or not topology.numa_nodes:
         return None, False
-    masks = topology._vm_masks(vm)
-    allowed = topology._mask(masks.get('effective_mems'))
-    if allowed is None:
-        allowed = topology._mask(masks.get('requested_mems'))
-    cpus = topology._mask(masks.get('effective_cpus'))
-    if cpus is None:
-        cpus = topology._mask(masks.get('requested_cpus'))
+    try:
+        masks = topology._vm_masks(vm)
+        allowed = topology._mask(masks.get('effective_mems'))
+        if allowed is None:
+            allowed = topology._mask(masks.get('requested_mems'))
+        cpus = topology._mask(masks.get('effective_cpus'))
+        if cpus is None:
+            cpus = topology._mask(masks.get('requested_cpus'))
+    except (IOError, OSError, RuntimeError, ValueError, TypeError, AttributeError):
+        allowed, cpus = None, None
     cpu_nodes = set(n for n, node in topology.numa_nodes.items() if cpus and node['cpus'] & cpus)
     category_row = next(((k, stat[k]) for k in ('anon', 'file', 'kernel') if isinstance(stat.get(k), dict)), None)
     if category_row is None:
@@ -139,13 +142,22 @@ def _numa_report(vm, report, topology, identity):
     local = known & cpu_nodes
     outside_allowed = allowed is not None and any(amounts[n] > 0 for n in known - allowed)
     outside_local = bool(cpu_nodes) and any(amounts[n] > 0 for n in known - cpu_nodes)
-    remote = sum(amounts[n] for n in known - cpu_nodes) if cpu_nodes else None
+    mapped_cpus = set().union(*(node['cpus'] for node in topology.numa_nodes.values())) if topology.numa_nodes else set()
+    trustworthy_cpu_map = bool(cpus) and cpus.issubset(mapped_cpus)
+    trustworthy_nodes = set(amounts).issubset(set(topology.numa_nodes))
+    remote = sum(amounts[n] for n in known - cpu_nodes) if trustworthy_cpu_map and trustworthy_nodes else None
+    total = sum(amounts.values())
+    largest = max(amounts.values()) if amounts else None
+    remote_fraction = (float(remote) / total if remote is not None and total > 0 else None)
     misplaced = outside_allowed or outside_local
     return ({'guest': identity(report), 'source': category,
              'bytes_by_node': dict((str(k), amounts[k]) for k in sorted(amounts)),
-             'total_bytes': sum(amounts.values()),
+             'total_bytes': total,
+             'largest_node_bytes': largest,
+             'largest_node_share': float(largest) / total if largest is not None and total > 0 else None,
              'allowed_memory_nodes': sorted(allowed) if allowed is not None else None,
              'cpu_local_nodes': sorted(cpu_nodes), 'remote_bytes_from_cpu_nodes': remote,
+             'remote_fraction_from_cpu_nodes': remote_fraction,
              'status': 'measured_remote_placement' if misplaced else ('measured_locality' if local else 'unknown')}, misplaced)
 
 
@@ -163,6 +175,24 @@ def _window_pressure(delta):
     # PSI stall time is a percentage of one task's elapsed time; require >=10%.
     ratio = float(stalls) / (elapsed * 1000000.0)
     return ratio >= .10 and demand >= entitlement * .90
+
+
+def _window_starvation(delta):
+    """Strong repeated PSI full stalls below known capacity, without throttling."""
+    elapsed = delta.get('interval_seconds')
+    stalls = delta.get('pressure_stall_deltas_usec', {}).get('cpu', {}).get('full')
+    demand = delta.get('cpu_cores')
+    capacity = delta.get('cpu_entitlement_cores')
+    if capacity is None:
+        capacity = delta.get('cpu_pinned_capacity_cores')
+    periods = delta.get('counter_deltas', {}).get('cpu_periods')
+    throttled = delta.get('counter_deltas', {}).get('throttled_periods')
+    if (delta.get('generation_stable') is not True or delta.get('capacity_stable') is not True or
+            elapsed is None or elapsed <= 0 or stalls is None or demand is None or
+            capacity is None or capacity <= 0 or periods is None or periods <= 0 or throttled != 0):
+        return None
+    ratio = float(stalls) / (elapsed * 1000000.0)
+    return ratio >= .10 and demand < capacity * .90
 
 
 def analyse_contention(vms, interval=0.25, samples=1):
@@ -188,14 +218,17 @@ def analyse_contention(vms, interval=0.25, samples=1):
         quota = cpu.get('entitlement_cores')
         if quota is not None:
             return ('quota', quota)
-        masks = Topology._native_masks(getattr(vm, 'node', None))
-        pinned = Topology._mask(masks.get('effective_cpus'))
-        if pinned is None:
-            pinned = Topology._mask(masks.get('requested_cpus'))
-        return ('mask', tuple(sorted(pinned))) if pinned else None
-    capacities = dict((id(vm), [capacity_signature(vm, old)]) for vm, old in zip(live, before))
+        try:
+            masks = Topology._native_masks(getattr(vm, 'node', None))
+            pinned = Topology._mask(masks.get('effective_cpus'))
+            if pinned is None:
+                pinned = Topology._mask(masks.get('requested_cpus'))
+            return ('mask', tuple(sorted(pinned))) if pinned else None
+        except (IOError, OSError, RuntimeError, ValueError, TypeError, AttributeError):
+            return None
+    capacities = dict((id(vm), [capacity_signature(vm, old)]) for vm, old in zip(live, before)) if sustained else {}
     reports = []
-    histories = dict((id(vm), []) for vm in live)
+    histories = dict((id(vm), []) for vm in live) if sustained else {}
     old_samples = before
     rounds = samples - 1 if sustained else 1
     for _ in range(rounds):
@@ -205,15 +238,17 @@ def analyse_contention(vms, interval=0.25, samples=1):
         for vm, old in zip(live, old_samples):
             try:
                 new = snapshot(vm)
-                capacities[id(vm)].append(capacity_signature(vm, new))
+                if sustained:
+                    capacities[id(vm)].append(capacity_signature(vm, new))
                 delta = new.delta(old)
                 if new.to_dict().get('generation') != initial[id(vm)].to_dict().get('generation'):
                     delta['generation_stable'] = False
-                signature = capacities[id(vm)][-1]
+                signature = capacities[id(vm)][-1] if sustained else None
                 delta['cpu_entitlement_cores'] = signature[1] if signature and signature[0] == 'quota' else None
                 delta['cpu_pinned_capacity_cores'] = float(len(signature[1])) if signature and signature[0] == 'mask' else None
                 delta['capacity_stable'] = (signature is not None and signature == capacities[id(vm)][-2])
-                histories[id(vm)].append(delta)
+                if sustained:
+                    histories[id(vm)].append(delta)
                 next_live.append(vm); next_samples.append(new)
             except (IOError, OSError, RuntimeError, ValueError):
                 continue
@@ -276,17 +311,26 @@ def analyse_contention(vms, interval=0.25, samples=1):
                      and all(value == entitlements[0] for value in entitlements)
                      and report.delta.get('generation_stable') is True)
             qualified = [_window_pressure(d) for d in windows]
+            starvation_qualified = [_window_starvation(d) for d in windows]
             risk = valid and len(qualified) >= 2 and all(value is True for value in qualified)
             entitlement = entitlements[0] if entitlements else None
+            starvation = valid and len(starvation_qualified) >= 2 and all(value is True for value in starvation_qualified)
             sustained_rows.append({'guest': identity(report), 'valid_windows': sum(1 for d in windows if d.get('generation_stable') is True),
                 'requested_windows': rounds, 'cpu_some_stall_deltas_usec': cpu_pressure,
+                'cpu_full_stall_deltas_usec': [d.get('pressure_stall_deltas_usec', {}).get('cpu', {}).get('full') for d in windows],
                 'cpu_cores': cpu_use, 'capacity_cores': entitlement,
                 'qualified_windows': sum(1 for value in qualified if value is True),
+                'starvation_qualified_windows': sum(1 for value in starvation_qualified if value is True),
+                'starvation_status': 'measured_cpu_starvation_risk' if starvation else ('unknown' if not valid or any(value is None for value in starvation_qualified) else 'not_established'),
                 'status': 'sustained_pressure_and_demand_observed' if risk else ('unknown' if not valid or entitlement is None or any(value is None for value in qualified) else 'not_established')})
             if risk:
                 findings.append({'code': 'sustained_cpu_pressure_risk', 'severity': 'warning', 'guest': identity(report),
                     'message': 'Repeated CPU stall deltas coincided with CPU use near the configured cgroup entitlement.',
                     'interpretation': 'Evidence of sustained pressure risk within this cgroup; does not establish host saturation or another guest as cause.'})
+            if starvation:
+                findings.append({'code': 'sustained_cpu_starvation_risk', 'severity': 'warning', 'guest': identity(report),
+                    'message': 'Repeated significant CPU full-stall deltas occurred below stable known capacity without observed quota throttling.',
+                    'interpretation': 'A conservative starvation signal only; it does not identify another VM or establish cause.'})
     numa = []
     if sustained:
         for vm in live:
