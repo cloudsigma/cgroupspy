@@ -8,7 +8,16 @@ For bounded sustained evidence, pass `samples=2..10` (or `contention --samples 4
 
 The opt-in result adds `sustained` per-guest evidence and `numa` rows where native `memory.numa_stat` and topology/masks are available. Kernel `memory.numa_stat` amounts are bytes. The report uses one disjoint kernel category (`anon`, else `file`, else `kernel`) to avoid summing overlapping totals. It compares non-zero observed amounts to measured CPU-local and allowed node sets. A remote placement finding requires bytes outside a known allowed-node mask or outside a known CPU-local set; zero-valued nodes and unknown CPU locality do not count as remote evidence. Missing masks, topology, or native data suppress strong conclusions. `measured_remote_placement` describes placement only, not imbalance severity or performance impact. Default contention calls do not read NUMA data; opt-in collection is read-only and bounded by ten snapshots.
 
-The sustained result separately reports `sustained_cpu_starvation_risk`: repeated CPU PSI `full` stall deltas of at least 10% of elapsed time, below a stable known quota/pin capacity, with measured positive CPU periods and zero throttled periods. Missing, disabled, reset, invalid or changing identity/capacity evidence is unknown, not a positive or negative inference. This is only a signal; it does not attribute stalls to another VM. NUMA rows include largest observed node bytes/share and, only when CPU-local topology is fully mapped, all reported nodes are known, and the category total is nonzero, remote bytes/fraction relative to that CPU-local set. Shares are descriptive placement distributions, not causal or performance claims.
+The `sustained_cpu_starvation_risk` finding requires CPU PSI `full` stalls of
+at least 10% of elapsed time in each window, usage below 90% of a stable
+known capacity, and positive CPU period deltas with zero throttling. If the
+VM has indexed vCPUs, each child must also show measured zero throttling
+in every window. Missing counters, resets or a changed set of vCPUs leave
+starvation unknown. A positive child percentage across the full interval is
+still reported even if an intermediate reading was missing. With no indexed
+vCPUs, only the parent evidence is used. This signal does not identify a cause.
+
+NUMA rows include largest observed node bytes/share and, only when CPU-local topology is fully mapped, all reported nodes are known, and the category total is nonzero, remote bytes/fraction relative to that CPU-local set. Shares are descriptive placement distributions, not causal or performance claims.
 
 ## CLI
 

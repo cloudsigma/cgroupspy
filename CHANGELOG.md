@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* Support opt-in read-only VM inventory under a selected v1 subtree.
+  Report vCPU quota and interval throttling separately from the VM parent
+  on both hierarchies.
+
 * Add a searchable operator/API guide with recipes, migration guidance, and
   troubleshooting for development-checkout features. Clarify that these
   additive APIs are not part of the published 0.3.1 package; no version bump or
