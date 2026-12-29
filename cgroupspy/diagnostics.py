@@ -1,6 +1,7 @@
 """Conservative, read-only VM resource diagnostics."""
 from __future__ import absolute_import
 import math
+import re
 import time
 
 from .metrics import snapshot
@@ -104,9 +105,74 @@ def diagnose(vm, interval=None):
     return _pair(vm, _interval(interval))
 
 
-def analyse_contention(vms, interval=0.25):
-    """Compare guests sampled in two rounds around exactly one shared wait."""
+def _numa_report(vm, report, topology, identity):
+    """Return one measured NUMA category in bytes, or no row if evidence is weak."""
+    native = getattr(getattr(vm, 'node', None), 'memory', None)
+    stat = getattr(native, 'numa_stat') if native is not None else None
+    if callable(stat):
+        stat = stat()
+    if not isinstance(stat, dict) or not topology.numa_nodes:
+        return None, False
+    masks = topology._vm_masks(vm)
+    allowed = topology._mask(masks.get('effective_mems'))
+    if allowed is None:
+        allowed = topology._mask(masks.get('requested_mems'))
+    cpus = topology._mask(masks.get('effective_cpus'))
+    if cpus is None:
+        cpus = topology._mask(masks.get('requested_cpus'))
+    cpu_nodes = set(n for n, node in topology.numa_nodes.items() if cpus and node['cpus'] & cpus)
+    category_row = next(((k, stat[k]) for k in ('anon', 'file', 'kernel') if isinstance(stat.get(k), dict)), None)
+    if category_row is None:
+        return None, False
+    category, values = category_row
+    amounts = {}
+    for key, value in values.items():
+        if re.match(r'^N[0-9]+$', key):
+            try:
+                number = int(value)
+                if number >= 0:
+                    amounts[int(key[1:])] = number
+            except (TypeError, ValueError, OverflowError):
+                pass
+    known = set(amounts) & set(topology.numa_nodes)
+    local = known & cpu_nodes
+    outside_allowed = allowed is not None and any(amounts[n] > 0 for n in known - allowed)
+    outside_local = bool(cpu_nodes) and any(amounts[n] > 0 for n in known - cpu_nodes)
+    remote = sum(amounts[n] for n in known - cpu_nodes) if cpu_nodes else None
+    misplaced = outside_allowed or outside_local
+    return ({'guest': identity(report), 'source': category,
+             'bytes_by_node': dict((str(k), amounts[k]) for k in sorted(amounts)),
+             'total_bytes': sum(amounts.values()),
+             'allowed_memory_nodes': sorted(allowed) if allowed is not None else None,
+             'cpu_local_nodes': sorted(cpu_nodes), 'remote_bytes_from_cpu_nodes': remote,
+             'status': 'measured_remote_placement' if misplaced else ('measured_locality' if local else 'unknown')}, misplaced)
+
+
+def _window_pressure(delta):
+    """Require material stall time and demand in a single valid window."""
+    elapsed = delta.get('interval_seconds')
+    stalls = delta.get('pressure_stall_deltas_usec', {}).get('cpu', {}).get('some')
+    demand = delta.get('cpu_cores')
+    entitlement = delta.get('cpu_entitlement_cores')
+    if entitlement is None:
+        entitlement = delta.get('cpu_pinned_capacity_cores')
+    if (delta.get('generation_stable') is not True or elapsed is None or elapsed <= 0 or
+            stalls is None or demand is None or entitlement is None or entitlement <= 0):
+        return None
+    # PSI stall time is a percentage of one task's elapsed time; require >=10%.
+    ratio = float(stalls) / (elapsed * 1000000.0)
+    return ratio >= .10 and demand >= entitlement * .90
+
+
+def analyse_contention(vms, interval=0.25, samples=1):
+    """Compare guests in a shared window; opt-in ``samples`` adds bounded windows."""
     interval = _interval(interval)
+    if isinstance(samples, bool) or not isinstance(samples, int) or (samples != 1 and not 2 <= samples <= 10):
+        raise ValueError('samples must be 1 (default) or an integer from 2 through 10')
+    # The historical one-window call remains the default and backwards compatible.
+    sustained = samples != 1
+    if not sustained:
+        samples = 2
     vms = list(vms)
     before = []
     live = []
@@ -115,13 +181,39 @@ def analyse_contention(vms, interval=0.25):
             before.append(snapshot(vm)); live.append(vm)
         except (IOError, OSError, RuntimeError, ValueError):
             continue
-    time.sleep(interval)
+    initial = dict((id(vm), old) for vm, old in zip(live, before))
     reports = []
-    for vm, old in zip(live, before):
+    histories = dict((id(vm), []) for vm in live)
+    old_samples = before
+    rounds = samples - 1 if sustained else 1
+    for _ in range(rounds):
+        time.sleep(interval)
+        next_samples = []
+        next_live = []
+        for vm, old in zip(live, old_samples):
+            try:
+                new = snapshot(vm)
+                delta = new.delta(old)
+                if new.to_dict().get('generation') != initial[id(vm)].to_dict().get('generation'):
+                    delta['generation_stable'] = False
+                delta['cpu_entitlement_cores'] = new.to_dict().get('cpu', {}).get('entitlement_cores')
+                masks = Topology._native_masks(getattr(vm, 'node', None))
+                pinned = Topology._mask(masks.get('effective_cpus'))
+                if pinned is None:
+                    pinned = Topology._mask(masks.get('requested_cpus'))
+                delta['cpu_pinned_capacity_cores'] = float(len(pinned)) if pinned else None
+                histories[id(vm)].append(delta)
+                next_live.append(vm); next_samples.append(new)
+            except (IOError, OSError, RuntimeError, ValueError):
+                continue
+        live, old_samples = next_live, next_samples
+    report_by_id = {}
+    for vm, old in zip(live, old_samples):
         try:
-            new = snapshot(vm)
-            reports.append(DiagnosticReport(vm, old, new, new.delta(old)))
-        except (IOError, OSError, RuntimeError, ValueError):
+            report = DiagnosticReport(vm, initial[id(vm)], old, old.delta(initial[id(vm)]))
+            reports.append(report)
+            report_by_id[id(vm)] = report
+        except (KeyError, IndexError):
             continue
     active = [r for r in reports if r.delta.get('cpu_cores') is not None and r.delta['cpu_cores'] > 0]
     finding = {'code': 'shared_window_cpu_overlap', 'severity': 'info', 'message': 'Multiple guests consumed CPU in the same sampling window.' if len(active) > 1 else 'No multi-guest CPU overlap was established in this window.',
@@ -155,11 +247,57 @@ def analyse_contention(vms, interval=0.25):
     throttled = [r.name for r in reports if (r.delta.get('throttled_periods_pct') or 0) > 0]
     findings = [finding]
     findings.extend(placement)
+    sustained_rows = []
+    if sustained:
+        for vm in live:
+            report = report_by_id.get(id(vm))
+            if report is None:
+                continue
+            windows = histories.get(id(vm), [])
+            cpu_pressure = [d.get('pressure_stall_deltas_usec', {}).get('cpu', {}).get('some') for d in windows]
+            cpu_use = [d.get('cpu_cores') for d in windows]
+            entitlements = [d.get('cpu_entitlement_cores') or d.get('cpu_pinned_capacity_cores') for d in windows]
+            valid = (len(windows) == rounds and all(d.get('generation_stable') is True for d in windows)
+                     and bool(entitlements) and entitlements[0] is not None
+                     and all(value == entitlements[0] for value in entitlements)
+                     and report.delta.get('generation_stable') is True)
+            qualified = [_window_pressure(d) for d in windows]
+            risk = valid and len(qualified) >= 2 and all(value is True for value in qualified)
+            entitlement = entitlements[0] if entitlements else None
+            sustained_rows.append({'guest': identity(report), 'valid_windows': sum(1 for d in windows if d.get('generation_stable') is True),
+                'requested_windows': rounds, 'cpu_some_stall_deltas_usec': cpu_pressure,
+                'cpu_cores': cpu_use, 'capacity_cores': entitlement,
+                'qualified_windows': sum(1 for value in qualified if value is True),
+                'status': 'sustained_pressure_and_demand_observed' if risk else ('unknown' if not valid or entitlement is None or any(value is None for value in qualified) else 'not_established')})
+            if risk:
+                findings.append({'code': 'sustained_cpu_pressure_risk', 'severity': 'warning', 'guest': identity(report),
+                    'message': 'Repeated CPU stall deltas coincided with CPU use near the configured cgroup entitlement.',
+                    'interpretation': 'Evidence of sustained pressure risk within this cgroup; does not establish host saturation or another guest as cause.'})
+    numa = []
+    if sustained:
+        for vm in live:
+            report = report_by_id.get(id(vm))
+            if report is None:
+                continue
+            try:
+                row, misplaced = _numa_report(vm, report, topology, identity)
+                if row is not None:
+                    numa.append(row)
+                if misplaced:
+                    findings.append({'code':'measured_numa_remote_placement','severity':'info','guest':identity(report),
+                        'message':'memory.numa_stat reports non-zero bytes outside a known allowed or CPU-local node set.',
+                        'interpretation':'Measured placement only; amounts are bytes and placement does not prove performance impact.'})
+            except (IOError, OSError, RuntimeError, ValueError, TypeError, AttributeError):
+                continue
     if throttled:
         findings.append({'code': 'observed_throttling', 'severity': 'info', 'guests': throttled,
                          'message': 'Throttling was observed; shared CPU placement is reported separately and does not establish causation.'})
-    return {'interval_seconds': interval, 'reports': [r.to_dict() for r in reports],
+    result = {'interval_seconds': interval, 'reports': [r.to_dict() for r in reports],
             'findings': findings, 'io_by_device': by_device, 'rankings': rankings,
             'skipped_guests': len(vms) - len(reports),
             'aggregate_note': 'Per-device sums are measured across the shared window; missing values are omitted, not fabricated.',
             'topology': topology.to_dict()}
+    if sustained:
+        result['sustained'] = sustained_rows
+        result['numa'] = numa
+    return result

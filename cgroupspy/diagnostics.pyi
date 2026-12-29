@@ -1,10 +1,15 @@
 from typing import Any, Dict, Iterable, List, Optional
 class DiagnosticReport:
-    vm: Any
-    before: Any
-    after: Any
+    name: str
+    uuid: Optional[str]
+    raw_path: Optional[str]
+    version: int
+    before: Dict[str, Any]
+    after: Dict[str, Any]
     delta: Dict[str, Any]
+    findings: List[Dict[str, Any]]
+    def __init__(self, vm: Any, before: Any, after: Any, delta: Dict[str, Any]) -> None: ...
     def summary(self) -> str: ...
     def to_dict(self) -> Dict[str, Any]: ...
 def diagnose(vm: Any, interval: Optional[float] = ...) -> DiagnosticReport: ...
-def analyse_contention(vms: Iterable[Any], interval: float = ...) -> List[DiagnosticReport]: ...
+def analyse_contention(vms: Iterable[Any], interval: float = ..., samples: int = ...) -> Dict[str, Any]: ...

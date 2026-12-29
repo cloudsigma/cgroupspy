@@ -1,6 +1,11 @@
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 class Topology:
+    sys_root: str
     online_cpus: Set[int]
+    offline_cpus: Set[int]
+    numa_nodes: Dict[int, Dict[str, Any]]
+    siblings: Dict[int, Set[int]]
+    hugepages: Dict[int, Dict[str, Optional[int]]]
     def __init__(self, sys_root: str = ..., reader: Optional[Callable[[str], str]] = ...) -> None: ...
     @classmethod
     def discover(cls, sys_root: str = ..., reader: Optional[Callable[[str], str]] = ...) -> 'Topology': ...
