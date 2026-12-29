@@ -14,31 +14,30 @@ deployments. Real cgroup access requires Linux.
 Installation
 ------------
 
-Choose one method in a fresh virtual environment. Check the version listed on
-[PyPI](https://pypi.org/project/cgroupspy/) or in the
-[GitHub releases](https://github.com/cloudsigma/cgroupspy/releases) before
-downloading. The previous [0.3.1 release](https://pypi.org/project/cgroupspy/0.3.1/)
-does not include the new VM inventory or CLI.
+Choose **one** of these methods in a fresh virtual environment. Both install
+cgroupspy 1.0.0. The earlier [0.3.1 release](https://pypi.org/project/cgroupspy/0.3.1/)
+does not include the VM inventory or CLI.
 
-**PyPI**, once 1.0.0 is listed:
+**[PyPI](https://pypi.org/project/cgroupspy/1.0.0/)** (recommended):
 
 ```sh
 python -m pip install 'cgroupspy==1.0.0'
 ```
 
-**GitHub release**, once available: download the wheel or source archive
-and `SHA256SUMS` from the same release. Compare the SHA-256 of your download
-with the matching line in `SHA256SUMS` before installing it:
+**[GitHub release](https://github.com/cloudsigma/cgroupspy/releases/tag/v1.0.0)**
+(direct wheel download with SHA-256 verification):
 
 ```sh
-python -m pip install ./cgroupspy-1.0.0-py2.py3-none-any.whl
-# Or, to build from the verified source archive instead:
-# python -m pip install ./cgroupspy-1.0.0.tar.gz
+python -m pip install 'https://github.com/cloudsigma/cgroupspy/releases/download/v1.0.0/cgroupspy-1.0.0-py2.py3-none-any.whl#sha256=84416f81218b12c7a227e495e787268be67358185781d18a341ce89ce19f2297'
 ```
 
-**Source checkout:** run `python -m pip install .` from the root of the
-reviewed 1.0.0 checkout. For any method, verify the installation from outside
-the checkout so that Python imports the installed package:
+For a manual install, download the wheel or `cgroupspy-1.0.0.tar.gz` from the
+GitHub release. Compare its SHA-256 with the matching entry in
+[SHA256SUMS](https://github.com/cloudsigma/cgroupspy/releases/download/v1.0.0/SHA256SUMS) before running
+`python -m pip install ./cgroupspy-1.0.0-py2.py3-none-any.whl` or
+`python -m pip install ./cgroupspy-1.0.0.tar.gz`.
+
+Verify the installation from outside any source checkout:
 
 ```sh
 python -m pip check
