@@ -1,6 +1,6 @@
 # Recipes
 
-These examples target the development source tree; they may not be present in the published 0.3.1 package. They only read cgroup state unless specifically labelled **write**.
+These examples target the 1.0.0 API. They only read cgroup state unless specifically labelled **write**.
 
 ## Verify visibility, then list guests
 
@@ -33,6 +33,7 @@ The UUID can be `None`; cgroup naming is not proof of guest identity. Never sele
 
 ```python
 import time
+from cgroupspy.vm import VMTree
 from cgroupspy.metrics import snapshot
 
 with VMTree.discover('/sys/fs/cgroup', version=2) as inventory:
@@ -52,11 +53,16 @@ A replacement, counter reset, denied file, or absent baseline produces unavailab
 
 ```python
 from cgroupspy.events import watch
+from cgroupspy.vm import VMTree
 
-with watch(vm, timeout=1.0) as watcher:
-    event = watcher.poll(timeout=2.0)
-    if event is not None:
-        print(event.to_dict())
+with VMTree.discover('/sys/fs/cgroup', version=2) as inventory:
+    vm = inventory.get_vm_node('guest-name')
+    if vm is None:
+        raise RuntimeError('guest not found')
+    with watch(vm, timeout=1.0) as watcher:
+        event = watcher.poll(timeout=2.0)
+        if event is not None:
+            print(event.to_dict())
 ```
 
 Without `psi`, this observes available event files without registering a trigger. PSI trigger registration is an explicit write: it requires a separately owned writable, delegated v2 subtree, not a read-only VM inventory node. Always close the context; event availability varies with kernel and permissions. See [events](events.md).
@@ -88,7 +94,7 @@ with V2Tree('/sys/fs/cgroup/my-delegated.slice',
     print(plan.diff())  # dry-run only; no apply
 ```
 
-The `vm` acquired above is an inspection-only inventory record; it cannot be used as an apply target. This recipe is planning only. To apply, open the explicitly owned delegated native v2 node using `V2Tree(path, writable=True, delegated=True)`, make a new plan against that node, review it, and explicitly confirm ownership. Never use a libvirt/systemd-managed scope. Writes can partially complete; inspect the result/error and read back actual kernel state. There is no assumed atomicity or automatic rollback. See [policies](policies.md).
+Inventory VM records are inspection-only and become stale when their inventory closes. They cannot be used as apply targets. This recipe is planning only. To apply, open the explicitly owned delegated native v2 node using `V2Tree(path, writable=True, delegated=True)`, make a new plan against that node, review it, and explicitly confirm ownership. Never use a libvirt/systemd-managed scope. Writes can partially complete; inspect the result/error and read back actual kernel state. There is no assumed atomicity or automatic rollback. See [policies](policies.md).
 
 ## Export locally
 

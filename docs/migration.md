@@ -1,8 +1,14 @@
 # Migration notes
 
-## Published 0.3.1 versus development checkout
+## Migration to the 1.0.0 API
 
-The PyPI 0.3.1 artifact is the published package; this working tree contains additive APIs that are not a claim about that artifact. Pin `cgroupspy==0.3.1` when you need the published baseline. Do not infer a new release number, wheel contents, or publication from the checkout. New APIs in this guide become available to consumers only after their source and packaging are integrated and released.
+Version 1.0.0 adds cross-version inventory and observation APIs alongside the
+legacy v1 interfaces. When upgrading from 0.3.1, keep existing tree callers
+on `cgroupspy.trees` and migrate monitoring code separately. The names cgroup
+v1 and v2 describe kernel interfaces, not the package version. For a restricted
+v1 account, pass the exact raw relative `v1_subtree` to the new inventory
+before discovery; a VM selector applied after a full scan is not equivalent.
+See [VM inventory](vm-inventory.md) for an example.
 
 ## Keep the legacy v1 API where compatibility matters
 

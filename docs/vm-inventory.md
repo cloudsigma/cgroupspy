@@ -1,6 +1,6 @@
 # VM cgroup inventory
 
-`cgroupspy.vm.VMTree` is the additive, read-only inventory API in this development source tree; it is not part of published PyPI 0.3.1. It does not replace the v1 `cgroupspy.trees.VMTree` API. A caller may explicitly choose a
+`cgroupspy.vm.VMTree` is the read-only cross-version inventory API. It does not replace the legacy v1 `cgroupspy.trees.VMTree` API. A caller may explicitly choose a
 visible subtree and hierarchy version:
 
 ```python

@@ -25,8 +25,7 @@ nodes and refuses known systemd/libvirt-managed paths. No controllers are
 enabled, processes migrated, or manager interfaces bypassed. It is
 non-transactional; `ApplyError` reports completed fields and failed field,
 without rollback. Re-plan after changes. Limits below current memory usage can
-trigger reclaim or OOM. `memory.high` is a watermark, not a hard cap. These
-policy APIs are unreleased source-tree functionality, not part of PyPI 0.3.1.
+trigger reclaim or OOM. `memory.high` is a watermark, not a hard cap.
 
 ## Manager-native runtime coordination
 

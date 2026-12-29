@@ -112,9 +112,9 @@ I/O error; re-read kernel state before deciding whether to retry. Single-record
 typed setters also use this error for command failures. The v1 error has a
 different progress attribute; see [compatibility](compatibility.md).
 
-No BPF device-management API, notification loop, PSI trigger writer,
-`cgroup.kill`, automatic threaded-topology conversion, or transaction layer is
-provided in 0.3.0.
+For event observation and opt-in PSI trigger registration, see
+[event monitoring](events.md). The native API does not provide BPF device
+management, `cgroup.kill`, automatic threaded-topology conversion or transactions.
 
 References: [kernel cgroup v2 interfaces](https://docs.kernel.org/admin-guide/cgroup-v2.html),
 [systemd delegation](https://systemd.io/CGROUP_DELEGATION/), and

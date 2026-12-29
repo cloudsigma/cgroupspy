@@ -1,6 +1,6 @@
 # CPU topology and resource units
 
-The topology API in this development checkout is additive and read-only; it is not part of the published PyPI 0.3.1 package.
+The topology API is additive and read-only.
 
 `cgroupspy.topology.Topology.discover(sys_root='/sys/devices/system', reader=None)` is read-only. `sys_root` points at the directory containing `cpu/`, `node/`, and `hugepages/`; the optional reader callable receives a path and returns file text, allowing deterministic fixtures. Missing sysfs files are unavailable, not fatal. `to_dict()` is JSON-safe and reports online/offline CPU IDs, NUMA node CPU lists, SMT sibling lists, and hugepage counters where exposed.
 

@@ -102,7 +102,6 @@ Linux integration results in the release review. The private GitLab snapshots
 trigger preserves its branch contract and adds `CGROUPSPY_REVISION`; a successful
 HTTP trigger response does not prove that downstream build completed.
 
-Turlo was unreachable during this work and remains an unverified consumer.
-Run its deployment-specific compatibility tests before rollout, as described
+Run deployment-specific compatibility tests before rollout, as described
 in [compatibility](compatibility.md). No documentation statement substitutes
 for a passing CI run or a consumer integration result.

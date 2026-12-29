@@ -4,7 +4,11 @@ cgroupspy represents Linux control groups (cgroups) and provides VM-aware invent
 
 ## Published package versus this source tree
 
-PyPI **cgroupspy 0.3.1** is the published package. Its public baseline includes the legacy v1 tree APIs, read-only native v2 access, and mount discovery described by the [release changelog](https://github.com/cloudsigma/cgroupspy/blob/master/CHANGELOG.md#031). New VM inventory, metrics, diagnostics/CLI, events, topology, units, exporters, and policy modules in a development checkout are **unreleased source-tree work**; do not assume they are present in the 0.3.1 wheel. Their availability also depends on the integration and packaging state of the checkout. No release or publication is implied by these docs.
+Version 1.0.0 documents the stable source API, including VM inventory, metrics,
+diagnostics/CLI, events, topology, exporters and policy modules. This checkout
+is source, not evidence of a public PyPI or GitHub artifact. Use the
+[installation guide](installation.md) and verify the installed version and
+artifact checksums independently.
 
 The core library has no runtime dependencies. It supports Python 2.7 and Python 3.6+ according to package metadata. Linux is required to access real cgroups; fixture-based logic can be tested elsewhere. Optional exporters and integrations have their own dependencies and are imported lazily.
 
@@ -21,14 +25,14 @@ with V2Tree('/sys/fs/cgroup') as tree:
         print(node.memory.current)  # bytes
 ```
 
-For VM-aware read-only inventory in a source checkout, see [recipes](recipes.md) and [VM inventory](vm-inventory.md). Choose explicit `root_path` and hierarchy version when running in containers or namespaces; visibility is the process's namespace view, not an implicit host-global view.
+For VM-aware read-only inventory, see [recipes](recipes.md) and [VM inventory](vm-inventory.md). Choose explicit `root_path` and hierarchy version when running in containers or namespaces; visibility is the process's namespace view, not an implicit host-global view.
 
 ## Documentation map
 
 - [Operator/API reference](reference.md): public modules, signatures, values, errors, availability, and units.
 - [Installation](installation.md): published package versus source checkout, optional integrations, and docs build requirements.
 - [Recipes](recipes.md): inspect one VM, sample counters, listen for events, and plan changes safely.
-- [Migration](migration.md): move from legacy v1 and 0.3.1-era assumptions to additive APIs.
+- [Migration](migration.md): move from legacy v1 assumptions to additive APIs.
 - [Troubleshooting](troubleshooting.md): discovery, permissions, unavailable fields, churn, and CLI errors.
 - [Native v2 API](cgroup-v2.md) and [v1/discovery](discovery-and-v1.md).
 - [VM inventory](vm-inventory.md), [metrics](metrics.md), [diagnostics and CLI](diagnostics.md), [topology/units](topology.md), [events](events.md), [exporters](exporters.md), and [resource policies](policies.md).

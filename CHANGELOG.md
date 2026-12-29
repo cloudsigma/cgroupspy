@@ -1,18 +1,35 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 - 2026-12-29
 
-* Support opt-in read-only VM inventory under a selected v1 subtree.
-  Report vCPU quota and interval throttling separately from the VM parent
-  on both hierarchies.
-
-* Add a searchable operator/API guide with recipes, migration guidance, and
-  troubleshooting for development-checkout features. Clarify that these
-  additive APIs are not part of the published 0.3.1 package; no version bump or
-  publication is implied.
-* Correct contention documentation to include measured I/O overlap and topology
-  placement checks while preserving the warning that findings do not prove
-  interference or causation.
+* Add VM-aware, read-only inventory across cgroup v1 and v2. v1 inventory
+  can be bounded to an exact relative `v1_subtree`; v2 can select a visible
+  mount or subtree with `root_path`. Exact raw paths, collision-aware lookup,
+  optional verified UUID resolution, vCPU/I/O-thread indexing, and stale-node
+  detection avoid relying on child order or guessed guest identity.
+* Add normalized resource snapshots and interval deltas for CPU, memory,
+  pressure, I/O and per-vCPU observations; add explicit units, availability
+  states, identity checks and reset/unknown handling. Parent and per-vCPU quota
+  and throttling are reported separately; unavailable evidence is never zero.
+* Add bounded diagnostics and CLI inventory, inspection, topology, pressure,
+  contention and doctor commands; add read-only event monitoring, topology
+  discovery and optional Prometheus/OpenTelemetry exporters. Add declarative
+  cgroup v2 policy planning and explicit apply APIs. Use the optional libvirt
+  and systemd adapters for supported runtime-only manager changes; they do
+  not fall back to writing managed cgroup files.
+* Distinguish sustained CPU pressure from starvation risk. Incomplete vCPU
+  evidence suppresses starvation findings, not measured throttling. Scoped
+  v1 discovery never returns an ancestor for a missing selection, and a
+  failed refresh preserves the last inventory. Add typed interfaces and a
+  searchable operator guide with migration examples.
+* Preserve the legacy v1 tree APIs, Python 2.7 and Python 3.6+ core runtime
+  contract, and native v2's read-only-by-default behavior. New inventory and
+  observation APIs do not manage guest lifecycle. Mutating tree, delegated v2,
+  PSI-trigger and policy-apply operations remain explicit and can affect live
+  cgroup state; coordinate ownership with libvirt/systemd.
+* Keep cgroup v1 and v2 native layouts, paths and units distinct. See the
+  [migration guide](docs/migration.md), [compatibility contract](docs/compatibility.md),
+  and [operator reference](docs/reference.md).
 
 ## 0.3.1
 
