@@ -133,7 +133,8 @@ def _numa_report(vm, report, topology, identity):
                 if number >= 0:
                     amounts[int(key[1:])] = number
             except (TypeError, ValueError, OverflowError):
-                pass
+                # An unreadable node is not evidence of zero usage.
+                continue
     known = set(amounts) & set(topology.numa_nodes)
     local = known & cpu_nodes
     outside_allowed = allowed is not None and any(amounts[n] > 0 for n in known - allowed)

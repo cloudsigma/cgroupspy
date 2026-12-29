@@ -3,7 +3,7 @@ import shutil
 import tempfile
 import unittest
 try:
-    from unittest import mock
+    import unittest.mock as mock
 except ImportError:
     import mock
 

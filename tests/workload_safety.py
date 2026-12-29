@@ -2,7 +2,7 @@
 import os
 import runpy
 import unittest
-from unittest import mock
+import unittest.mock as mock
 
 
 _MODULE = runpy.run_path(os.path.join(os.path.dirname(__file__), 'workload_qemu.py'))

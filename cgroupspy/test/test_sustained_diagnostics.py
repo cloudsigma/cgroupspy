@@ -1,6 +1,5 @@
 import json
 import io
-import os
 import tempfile
 import shutil
 from unittest import TestCase

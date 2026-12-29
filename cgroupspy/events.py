@@ -127,7 +127,8 @@ class Watcher(object):
                     if count >= 0:
                         state[filename] = count
                 except (ValueError, TypeError):
-                    pass
+                    # A malformed failure count is not a counter reset.
+                    continue
                 continue
             for row in raw.splitlines():
                 parts = row.split()
@@ -137,7 +138,8 @@ class Watcher(object):
                         if count >= 0:
                             state['memory.' + parts[0]] = count
                     except ValueError:
-                        pass
+                        # Preserve usable fields even if one row is malformed.
+                        continue
         return state
 
     def _open_file(self, name, flags=os.O_RDONLY):
