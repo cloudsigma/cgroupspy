@@ -384,16 +384,19 @@ class Snapshot(object):
                 prior = previous.get(row, {}).get('total')
                 stalls[resource][row] = _increase(new, prior, valid)
         result['vcpu_rates'] = {}
-        result['vcpu_throttled_periods_pct'] = {}
-        for idx, current in now.get('vcpus', {}).items():
-            previous = old.get('vcpus', {}).get(idx, {})
+        previous_vcpus = old.get('vcpus', {})
+        current_vcpus = now.get('vcpus', {})
+        result['vcpu_throttled_periods_pct'] = dict.fromkeys(previous_vcpus)
+        for idx, current in current_vcpus.items():
+            previous = previous_vcpus.get(idx, {})
             stable = valid and _stable(current, previous)
             result['vcpu_rates'][idx] = _rate(current.get('usage_seconds'), previous.get('usage_seconds'),
                                               elapsed, stable)
             periods = _increase(current.get('periods'), previous.get('periods'), stable)
             limited = _increase(current.get('throttled_periods'), previous.get('throttled_periods'), stable)
             result['vcpu_throttled_periods_pct'][idx] = (
-                100.0 * limited / periods if periods and limited is not None else None)
+                100.0 * limited / periods if periods and limited is not None and
+                0 <= limited <= periods else None)
         return result
 
 

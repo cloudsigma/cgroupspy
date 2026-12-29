@@ -198,8 +198,11 @@ def _window_starvation(delta):
     throttled = delta.get('counter_deltas', {}).get('throttled_periods')
     if (delta.get('generation_stable') is not True or delta.get('capacity_stable') is not True or
             elapsed is None or elapsed <= 0 or stalls is None or demand is None or
-            capacity is None or capacity <= 0 or periods is None or periods <= 0 or throttled != 0
-            or _throttled_vcpus(delta)):
+            capacity is None or capacity <= 0 or periods is None or periods <= 0 or throttled != 0):
+        return None
+    # When child indices are present, unknown and positive intervals both fail closed.
+    child_rates = delta.get('vcpu_throttled_periods_pct', {})
+    if any(value is None or value != 0 for value in child_rates.values()):
         return None
     ratio = float(stalls) / (elapsed * 1000000.0)
     return ratio >= .10 and demand < capacity * .90
