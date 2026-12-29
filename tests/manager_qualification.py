@@ -31,10 +31,20 @@ def _domain_xml(name, ident):
             "<devices><emulator>/usr/bin/qemu-system-x86_64</emulator></devices></domain>").format(name, ident)
 
 
+def _unit_collected(manager, name, main_pid):
+    """Read-only post-stop proof: no loaded unit or surviving service process."""
+    # GetAll on a transient that is being collected can return a cleared
+    # invocation ID. Do not reload it by name or stop it a second time.
+    if any(row[0] == name for row in manager.ListUnits()):
+        return False
+    return not os.path.exists('/proc/{0}'.format(main_pid))
+
+
 def _systemd_check():
     """Use only the current user's manager; never bootstrap or sudo a system service."""
     name = None
     invocation = None
+    main_pid = None
     manager = None
     try:
         import dbus
@@ -55,9 +65,14 @@ def _systemd_check():
         ident = unit.get('InvocationID')
         if str(unit.get('Id')) != name or str(unit.get('ActiveState')) != 'active':
             raise QualificationError('created user service identity/state mismatch')
-        invocation = ''.join('%02x' % int(n) for n in ident)
-        if len(invocation) != 32 or not any(c != '0' for c in invocation):
+        invocation_hex = ''.join('%02x' % int(n) for n in ident)
+        if len(invocation_hex) != 32 or not any(c != '0' for c in invocation_hex):
             raise QualificationError('created user service has invalid invocation ID')
+        service = proxy.GetAll('org.freedesktop.systemd1.Service')
+        main_pid = int(service.get('MainPID', 0))
+        if main_pid <= 1 or not unit.get('Transient'):
+            raise QualificationError('no transient service process to verify')
+        invocation = invocation_hex
         from cgroupspy.managers import SystemdManager
         from cgroupspy.policies import ResourcePolicy
         adapter = SystemdManager(manager, props, name, invocation)
@@ -84,27 +99,15 @@ def _systemd_check():
                 current_id = ''.join('%02x' % int(n) for n in current.get('InvocationID', []))
                 if current.get('Id') != name or current_id != invocation:
                     raise QualificationError('refusing to stop a replacement service')
-                if current.get('ActiveState') not in ('active', 'inactive'):
-                    raise QualificationError('unexpected transient unit state during cleanup')
-                if current.get('ActiveState') == 'active':
-                    manager.StopUnit(name, 'replace')
-                    def stopped_or_gone():
-                        try:
-                            new_path = manager.GetUnit(name)
-                            props = dbus.Interface(bus.get_object('org.freedesktop.systemd1', new_path),
-                                                   'org.freedesktop.DBus.Properties')
-                            state = props.GetAll('org.freedesktop.systemd1.Unit')
-                            new_id = ''.join('%02x' % int(n) for n in state.get('InvocationID', []))
-                            if state.get('Id') != name or new_id != invocation:
-                                raise QualificationError('transient unit name now resolves to another invocation')
-                            return state.get('ActiveState') == 'inactive'
-                        except dbus.exceptions.DBusException as error:
-                            if str(error.get_dbus_name()) in (
-                                    'org.freedesktop.systemd1.NoSuchUnit',
-                                    'org.freedesktop.DBus.Error.UnknownObject'):
-                                return True
-                            raise
-                    _wait(stopped_or_gone, 'exact transient systemd service stop', timeout=10)
+                if not current.get('Transient') or current.get('ActiveState') != 'active':
+                    raise QualificationError('expected active transient during cleanup')
+                service = props(path).GetAll('org.freedesktop.systemd1.Service')
+                if int(service.get('MainPID', 0)) != main_pid:
+                    raise QualificationError('refusing to stop a replacement process')
+                manager.StopUnit(name, 'replace')
+                _wait(lambda: _unit_collected(manager, name, main_pid),
+                      'transient collection and process exit', timeout=10)
+                print('systemd transient unit=collected process=exited')
             except Exception as exc:
                 raise QualificationError('could not safely confirm cleanup of exact user transient: {0}'.format(exc))
 

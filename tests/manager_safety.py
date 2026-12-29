@@ -4,7 +4,7 @@ import unittest
 import unittest.mock as mock
 
 from cgroupspy.managers import LibvirtManager, SystemdManager
-from cgroupspy.policies import PolicyError, ResourcePolicy
+from cgroupspy.policies import ResourcePolicy
 
 
 class Domain(object):
@@ -61,6 +61,23 @@ class ManagerSafetyTests(unittest.TestCase):
         self.assertEqual(manager.writes[0][0:2], ('job.service', True))
         self.assertEqual(manager.props['CPUQuotaPerSecUSec'], 750000)
         self.assertEqual(adapter.plan(ResourcePolicy(cpu_cores='750m')).apply(True)['status'], 'no-op')
+
+    def test_collection_requires_both_exact_unit_and_process_gone(self):
+        from tests.manager_qualification import _unit_collected
+        manager = mock.Mock()
+        unit = 'cgq-test.service'
+        manager.ListUnits.return_value = [(unit,)]
+        with mock.patch('os.path.exists', return_value=False) as exists:
+            self.assertFalse(_unit_collected(manager, unit, 1234))
+            manager.ListUnits.return_value = [('other.service',)]
+            self.assertTrue(_unit_collected(manager, unit, 1234))
+            exists.assert_called_with('/proc/1234')
+            exists.return_value = True
+            self.assertFalse(_unit_collected(manager, unit, 1234))
+        manager.ListUnits.side_effect = RuntimeError('D-Bus unavailable')
+        with self.assertRaises(RuntimeError):
+            _unit_collected(manager, unit, 1234)
+        manager.StopUnit.assert_not_called()
 
     def test_live_gate_refuses_non_hosted_or_non_opted_context(self):
         from tests import manager_qualification
