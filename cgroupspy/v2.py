@@ -14,6 +14,8 @@ import os
 import re
 import stat
 import sys
+import time
+import math
 from collections import namedtuple
 
 try:
@@ -212,6 +214,9 @@ class BatchWriteError(IOError):
     def __init__(self, path, completed, failed_record, original_error):
         self.completed = tuple(completed)
         self.failed_record = failed_record
+        self.completed_records = self.completed
+        self.record_index = len(self.completed)
+        self.failed_record_index = self.record_index
         self.original_error = original_error
         message = 'cgroup write failed after {} accepted record(s): {}'.format(
             len(completed), original_error)
@@ -516,12 +521,16 @@ class V2Node(object):
         self.attach_processes([pid])
 
     def attach_processes(self, pids):
+        if isinstance(pids, (text_type, bytes)):
+            raise TypeError('Expected an iterable of process IDs')
         self.write_records('cgroup.procs', [_number(pid, 1) for pid in pids])
 
     def attach_thread(self, tid):
         self.attach_threads([tid])
 
     def attach_threads(self, tids):
+        if isinstance(tids, (text_type, bytes)):
+            raise TypeError('Expected an iterable of thread IDs')
         self.write_records('cgroup.threads', [_number(tid, 1) for tid in tids])
 
     @property
@@ -547,6 +556,50 @@ class V2Node(object):
             raise TypeError('Expected a boolean')
         self.write_records('cgroup.freeze', ['1' if value else '0'])
 
+    def _wait_frozen(self, requested, timeout):
+        self._validate_timeout(timeout)
+        clock = getattr(time, 'monotonic', None)
+        if clock is None:
+            try:
+                import ctypes
+                class Timespec(ctypes.Structure):
+                    _fields_ = [('tv_sec', ctypes.c_long), ('tv_nsec', ctypes.c_long)]
+                libc = ctypes.CDLL(None, use_errno=True)
+                def clock():
+                    ts = Timespec()
+                    if libc.clock_gettime(1, ctypes.byref(ts)) != 0:
+                        raise OSError(ctypes.get_errno(), 'clock_gettime failed')
+                    return ts.tv_sec + ts.tv_nsec / 1000000000.0
+            except (ImportError, AttributeError):
+                clock = lambda: os.times()[4]
+        deadline = clock() + timeout
+        while True:
+            events = self.events
+            if 'frozen' in events and bool(events['frozen']) == requested:
+                return True
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise OSError(errno.ETIMEDOUT, 'Timed out waiting for cgroup freeze state')
+            time.sleep(min(0.01, remaining))
+
+    def freeze(self, timeout=1.0):
+        """Request freeze and wait at most timeout for cgroup.events completion."""
+        self._validate_timeout(timeout)
+        self.frozen = True
+        return self._wait_frozen(True, timeout)
+
+    def thaw(self, timeout=1.0):
+        """Request thaw and wait at most timeout for cgroup.events completion."""
+        self._validate_timeout(timeout)
+        self.frozen = False
+        return self._wait_frozen(False, timeout)
+
+    @staticmethod
+    def _validate_timeout(timeout):
+        if (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or
+                math.isnan(timeout) or math.isinf(timeout) or timeout < 0):
+            raise ValueError('timeout must be a non-negative number of seconds')
+
     @property
     def cpu(self):
         return V2CpuController(self)
@@ -566,6 +619,10 @@ class V2Node(object):
     @property
     def io(self):
         return V2IOController(self)
+
+    @property
+    def hugetlb(self):
+        return HugepageController(self)
 
 
 def _property(filename, parser=int, formatter=None):
@@ -589,6 +646,18 @@ class V2CpuController(_V2Controller):
     weight = _property('cpu.weight', int, lambda value: _number(value, 1, 10000))
     stat = _property('cpu.stat', _flat)
     pressure = _property('cpu.pressure', _pressure)
+    max_burst = _property('cpu.max.burst', int, _number)
+
+    def set_quota(self, quota_us):
+        """Issue a quota-only cpu.max command, preserving the existing period."""
+        if quota_us is not None and (isinstance(quota_us, bool) or
+                                    not isinstance(quota_us, integer_types) or quota_us < 1000):
+            raise ValueError('quota_us must be None or an integer of at least 1000')
+        if quota_us is None:
+            command = 'max'
+        else:
+            command = _number(quota_us, 1000)
+        self.node.write_records('cpu.max', [command])
 
     @property
     def max(self):
@@ -598,7 +667,7 @@ class V2CpuController(_V2Controller):
     @max.setter
     def max(self, value):
         quota, period = value
-        quota = 'max' if quota is None else _number(quota, 1)
+        quota = 'max' if quota is None else _number(quota, 1000)
         self.node.write_records('cpu.max', ['{} {}'.format(quota, _number(period, 1000, 1000000))])
 
 
@@ -614,6 +683,10 @@ class V2MemoryController(_V2Controller):
     stat = _property('memory.stat', _flat)
     events = _property('memory.events', _flat)
     events_local = _property('memory.events.local', _flat)
+    swap_events = _property('memory.swap.events', _flat)
+    peak = _property('memory.peak')
+    swap_peak = _property('memory.swap.peak')
+    numa_stat = _property('memory.numa_stat', _keyed)
     pressure = _property('memory.pressure', _pressure)
 
 
@@ -652,5 +725,50 @@ class V2IOController(_V2Controller):
         allowed = ('rbps', 'wbps', 'riops', 'wiops')
         if not limits or set(limits).difference(allowed):
             raise ValueError('Supply rbps, wbps, riops or wiops limits')
+        for key, value in limits.items():
+            if value is not None and (isinstance(value, bool) or
+                                      not isinstance(value, integer_types) or value < 1):
+                raise ValueError('IO limits must be None or positive integers')
         fields = ['{}={}'.format(key, _limit(limits[key])) for key in allowed if key in limits]
         self.node.write_records('io.max', ['{} {}'.format(device, ' '.join(fields))])
+
+    def reset_weight(self, device):
+        """Reset one device's weight override to the kernel default."""
+        self.node.write_records('io.weight', ['{} default'.format(_device(device))])
+
+
+class HugepageView(object):
+    """Typed per-page-size cgroup v2 hugepage usage, max and event view."""
+    def __init__(self, node, page_size):
+        self.node = node
+        if not re.match(r'^[0-9]+(?:kB|MB|GB)$', page_size):
+            raise ValueError('Hugepage size must use a kernel size suffix (kB, MB or GB)')
+        self.page_size = page_size
+
+    def _read(self, suffix):
+        return int(self.node.read_raw('hugetlb.{}.{}'.format(self.page_size, suffix)).strip())
+
+    @property
+    def current(self): return self._read('current')
+    @property
+    def max(self): return _parse_limit(self.node.read_raw('hugetlb.{}.max'.format(self.page_size)).strip())
+    @property
+    def events(self):
+        return _flat(self.node.read_raw('hugetlb.{}.events'.format(self.page_size)))
+
+
+class HugepageController(_V2Controller):
+    def __getitem__(self, page_size): return HugepageView(self.node, page_size)
+
+    @property
+    def sizes(self):
+        names = set()
+        directory = self.node.tree._directory(self.node._parts)
+        try:
+            for filename in _listdir(directory):
+                match = re.match(r'^hugetlb\.([0-9]+(?:kB|MB|GB))\.current$', filename)
+                if match: names.add(match.group(1))
+        finally:
+            os.close(directory)
+        units = {'kB': 1, 'MB': 1024, 'GB': 1024 * 1024}
+        return tuple(sorted(names, key=lambda value: int(value[:-2]) * units[value[-2:]]))

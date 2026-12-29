@@ -335,3 +335,23 @@ class NodeVM(NodeControlGroup):
         if libvirt is None:
             return []
         return [node for name, node in libvirt.children_map.items() if name.startswith(b'vcpu')]
+
+    @property
+    def vcpus_by_id(self):
+        return self._thread_index(b'vcpu')
+
+    @property
+    def iothreads_by_id(self):
+        return self._thread_index(b'iothread')
+
+    def _thread_index(self, prefix):
+        result = {}
+        groups = list(self.children)
+        libvirt = self.children_map.get(b'libvirt')
+        if libvirt is not None:
+            groups.extend(libvirt.children)
+        for group in groups:
+            name = group.name
+            if name.startswith(prefix) and name[len(prefix):].isdigit():
+                result.setdefault(int(name[len(prefix):]), group)
+        return result

@@ -317,6 +317,16 @@ class VMTree(GroupedTree):
 
     def __init__(self, *args, **kwargs):
         self.vms = {}
+        # A read-only caller may select a single v1 mount. Retain the leading
+        # partition under that mount; never enumerate its sibling directories.
+        root = args[0] if args else kwargs.get('root_path')
+        if root and kwargs.get('read_only') and len(args) <= 1 and not kwargs.get('groups'):
+            directory = os.path.normpath(os.path.abspath(to_bytes(root)))
+            basename = os.path.basename(directory)
+            if all(name in Node.CONTROLLERS for name in basename.split(b',')):
+                kwargs['root_path'] = os.path.dirname(directory)
+                kwargs['groups'] = [basename]
+                args = ()
         super(VMTree, self).__init__(*args, **kwargs)
 
     def refresh(self):
@@ -337,15 +347,28 @@ class VMTree(GroupedTree):
             return vm_node
         return super(VMTree, self)._create_node(name, parent=parent)
 
-    def get_vm_node(self, name):
+    @staticmethod
+    def _vm_keys(name):
         name = to_text(name)
-        keys = [
-            name,
-            '%s.libvirt-qemu' % name,
-            "machine-qemu%s" % name
-        ]
+        return (name, '%s.libvirt-qemu' % name, 'machine-qemu%s' % name)
 
-        for key in keys:
+    def get_vm_nodes(self, name):
+        """Return every matching grouped guest, or an exact raw path."""
+        keys = self._vm_keys(name)
+        if keys[0].startswith('/'):
+            match = self.get_node_by_raw_path(keys[0])
+            return [match] if isinstance(match, NodeVM) else []
+        return [node for node in self.walk()
+                if isinstance(node, NodeVM) and to_text(node.name) in keys]
+
+    def get_vm_node(self, name, strict=False):
+        """Retain the legacy index; strict lookup rejects ambiguous names."""
+        if strict:
+            matches = self.get_vm_nodes(name)
+            if len(matches) > 1:
+                raise ValueError('Ambiguous VM name: {} matches'.format(len(matches)))
+            return matches[0] if matches else None
+        for key in self._vm_keys(name):
             if key in self.vms:
                 return self.vms[key]
         return None

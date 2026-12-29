@@ -4,11 +4,13 @@ import os
 import re
 from setuptools import setup
 
-with open(os.path.join(os.path.dirname(__file__), 'cgroupspy', '__init__.py')) as file:
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+with open(os.path.join(ROOT, 'cgroupspy', '__init__.py')) as file:
     version = re.search(r'^__version__ = "([^"]+)"', file.read(), re.MULTILINE).group(1)
 
 try:
-    with open(os.path.join(os.path.dirname(__file__), 'README.md')) as file:
+    with open(os.path.join(ROOT, 'README.md')) as file:
         long_description = file.read()
 except IOError:
     long_description = ""
@@ -17,6 +19,25 @@ setup(
     name='cgroupspy',
     version=version,
     packages=['cgroupspy'],
+    package_data={'cgroupspy': ['*.pyi', 'py.typed']},
+    data_files=[('share/cgroupspy/dashboards', ['dashboards/cgroupspy.json'])],
+    entry_points={
+        'console_scripts': [
+            'cgroupspy=cgroupspy.cli:main',
+            'cgroupspy-exporter=cgroupspy.exporters:main',
+        ],
+    },
+    extras_require={
+        'prometheus': ['prometheus-client>=0.20,<1'],
+        'opentelemetry': ['opentelemetry-api>=1.20,<2'],
+        'exporters': [
+            'prometheus-client>=0.20,<1',
+            'opentelemetry-api>=1.20,<2',
+        ],
+        # Current libvirt-python releases are source distributions and require
+        # Python 3.9+; older interpreters should use their host binding.
+        'libvirt': ['libvirt-python>=12.10,<13; python_version >= "3.9"'],
+    },
     project_urls={
         'Documentation': 'https://github.com/cloudsigma/cgroupspy/tree/master/docs',
         'Changelog': 'https://github.com/cloudsigma/cgroupspy/blob/master/CHANGELOG.md',

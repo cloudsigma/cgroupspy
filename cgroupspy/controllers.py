@@ -30,7 +30,16 @@ from cgroupspy.contenttypes import DeviceAccess, DeviceThrottle
 
 from .interfaces import BaseFileInterface, FlagFile, BitFieldFile, IntegerFile, SplitValueFile
 from .interfaces import MultiLineIntegerFile, CommaDashSetFile, DictFile, IntegerListFile, TypedFile
-from .interfaces import OomControlFile
+from .interfaces import BatchWriteError, OomControlFile
+
+try:
+    integer_types = (int, long)
+except NameError:
+    integer_types = (int,)
+try:
+    text_types = (basestring,)
+except NameError:
+    text_types = (str, bytes)
 
 
 class Controller(object):
@@ -123,6 +132,42 @@ class Controller(object):
             self.node._assert_writable()
         with open(self.filepath(filename), "w") as f:
             return f.write(str(value))
+
+    @staticmethod
+    def _task_id(value):
+        if isinstance(value, bool) or not isinstance(value, integer_types):
+            raise TypeError('Task ID must be a positive integer')
+        if value < 1:
+            raise ValueError('Task ID must be a positive integer')
+        return value
+
+    def _attach(self, filename, ids):
+        if isinstance(ids, text_types):
+            raise TypeError('Expected an iterable of task IDs')
+        validated = [self._task_id(value) for value in ids]
+        completed = []
+        for value in validated:
+            try:
+                self.set_property(filename, value)
+            except (IOError, OSError) as error:
+                raise BatchWriteError(filename, str(value), completed, error)
+            completed.append(str(value))
+
+    def attach_process(self, pid):
+        """Move a process and all its threads through cgroup.procs."""
+        self.attach_processes([pid])
+
+    def attach_processes(self, pids):
+        """Validate first; report successful commands if a later PID fails."""
+        self._attach('cgroup.procs', pids)
+
+    def attach_thread(self, tid):
+        """Move a single thread using the v1 tasks interface."""
+        self.attach_threads([tid])
+
+    def attach_threads(self, tids):
+        """Move individual threads in order; accepted commands are not rolled back."""
+        self._attach('tasks', tids)
 
 
 class CpuController(Controller):

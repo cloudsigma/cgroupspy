@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+* Add a searchable operator/API guide with recipes, migration guidance, and
+  troubleshooting for development-checkout features. Clarify that these
+  additive APIs are not part of the published 0.3.1 package; no version bump or
+  publication is implied.
+* Correct contention documentation to include measured I/O overlap and topology
+  placement checks while preserving the warning that findings do not prove
+  interference or causation.
+
 ## 0.3.1
 
 * Clarify ownership and cleanup of file descriptors when opening cgroup v2

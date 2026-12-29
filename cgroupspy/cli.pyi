@@ -1,0 +1,3 @@
+from typing import Optional, Sequence, TextIO
+
+def main(argv: Optional[Sequence[str]] = ..., stdout: Optional[TextIO] = ..., stderr: Optional[TextIO] = ...) -> int: ...

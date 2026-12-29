@@ -1,0 +1,32 @@
+site_name: cgroupspy
+site_description: Python cgroup v1/v2 library, VM inventory and read-only diagnostics
+repo_url: https://github.com/cloudsigma/cgroupspy
+strict: true
+
+# MkDocs' built-in search plugin needs no theme or runtime dependency.
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - Installation: installation.md
+  - Operator reference: reference.md
+  - Recipes: recipes.md
+  - Migration: migration.md
+  - Troubleshooting: troubleshooting.md
+  - Native cgroup v2: cgroup-v2.md
+  - Discovery and v1: discovery-and-v1.md
+  - VM inventory: vm-inventory.md
+  - Metrics: metrics.md
+  - Diagnostics and CLI: diagnostics.md
+  - Topology and units: topology.md
+  - Events: events.md
+  - Exporters: exporters.md
+  - Resource policies: policies.md
+  - Compatibility: compatibility.md
+  - Control extensions: control-extensions.md
+  - Testing: testing.md
+  - Guest qualification: guest-qualification.md
+  - Benchmarks: benchmarks.md
+  - PyPI release process: pypi-release.md
+  - Changelog: https://github.com/cloudsigma/cgroupspy/blob/master/CHANGELOG.md
